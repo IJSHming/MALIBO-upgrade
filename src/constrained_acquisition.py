@@ -138,3 +138,39 @@ def annealed_lfbo_gamma(
     progress = float(np.clip((int(step) - int(n_init)) / denom, 0.0, 1.0))
     return float(gamma_start - (gamma_start - gamma_end) * progress)
 
+
+def feasible_anchored_lfbo_standardize(
+    y_min: np.ndarray,
+    c_feas: np.ndarray,
+    margin_factor: float = 0.5,
+) -> np.ndarray:
+    """Scale-invariant feasible-anchored Winsorization & standardization for constrained LFBO.
+
+    Prevents penalty-induced variance blow-up (which collapses LFBO positive weights
+    w_i = max(tau - y_norm_i, 0) when infeasible penalty cliffs sit far above the feasible
+    minimization range) while strictly keeping every infeasible point worse than the worst
+    observed feasible point. 100% unit-invariant across L/D, kW, W, or arbitrary objectives.
+    """
+    y = np.asarray(y_min, dtype=np.float64)
+    c = np.asarray(c_feas, dtype=np.float64) > 0.5
+    n_feas = int(np.sum(c))
+    if n_feas >= 2:
+        y_f = y[c]
+        y_f_min = float(np.min(y_f))
+        y_f_max = float(np.max(y_f))
+        q75, q25 = np.percentile(y_f, [75.0, 25.0])
+        scale = max(float(q75 - q25), 0.25 * (y_f_max - y_f_min), 1e-3)
+        y_cap = y_f_max + float(margin_factor) * scale
+        y_clean = np.where(c, y, y_cap)
+    elif n_feas == 1:
+        y_f_val = float(y[c][0])
+        y_cap = y_f_val + max(0.1 * abs(y_f_val), 1.0)
+        y_clean = np.where(c, y, y_cap)
+    else:
+        y_clean = np.minimum(y, float(np.percentile(y, 75.0)))
+
+    y_mean = float(np.mean(y_clean))
+    y_std = max(float(np.std(y_clean)), 1e-4)
+    return (y_clean - y_mean) / y_std
+
+

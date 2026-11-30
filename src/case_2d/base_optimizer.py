@@ -5,7 +5,7 @@
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
-from src.case_2d.airfoil_utils import get_kulfan_bounds, get_naca0012_theta
+from src.case_2d.airfoil_utils import get_baseline_theta, get_kulfan_bounds
 from src.case_2d.evaluator import AerodynamicEvaluator
 
 
@@ -14,9 +14,9 @@ class BaseAirfoilOptimizer(ABC):
     
     统一约束：
     1. 严格 300 次函数评估预算 (NFE = max_evals = 300)。
-    2. 统一初始形状为 NACA0012。
+    2. 统一默认初始形状为 B737B (Plan B)。
     3. 统一记录完整的历史收敛轨迹与可行解状态。
-    4. 提供通用的 RL 状态提取与动态动作应用接口。
+    4. 提供通用的状态提取与动态动作应用接口。
     """
 
     def __init__(
@@ -30,7 +30,7 @@ class BaseAirfoilOptimizer(ABC):
         rl_policy: Optional[Any] = None,
     ):
         self.evaluator = evaluator
-        self.x0 = get_naca0012_theta() if x0 is None else np.asarray(x0, dtype=np.float64)
+        self.x0 = get_baseline_theta() if x0 is None else np.asarray(x0, dtype=np.float64)
         if bounds is None:
             self.lower_bounds, self.upper_bounds = get_kulfan_bounds(self.x0)
         else:

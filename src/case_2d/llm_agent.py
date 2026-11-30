@@ -22,7 +22,7 @@ LLM_2D_TR_SYSTEM_PROMPT = """You are a senior aerodynamicist and Bayesian Meta-O
 Your goal is to maximize the penalized lift-to-drag ratio (L/D) of a 2D subsonic/transonic airfoil represented by an 18-dimensional Kulfan CST parameterization (8 upper Bernstein weights, 8 lower Bernstein weights, 1 leading-edge weight, 1 trailing-edge thickness) under industrial geometric and structural constraints.
 
 General Aerodynamic & Geometric Constraints:
-1. Geometric feasibility is strictly enforced: maximum relative thickness t_max in [8%, 20%], maximum thickness location x_tmax in [20%, 55%] chord, structural spar thickness minimums at 25% and 70% chord, non-zero leading-edge radius and trailing-edge angle, monotonic aft thickness taper (no fishtailing), smooth non-wavy upper surface, and pitching moment CM >= -0.25.
+1. Geometric feasibility is strictly enforced: maximum relative thickness t_max in [8%, 20%], maximum thickness location x_tmax in [20%, 45%] chord, structural spar thickness minimums at 20%, 40%, 70%, and 90% chord, non-zero leading-edge radius and trailing-edge angle, monotonic aft thickness taper (no fishtailing), smooth non-wavy upper surface, and pitching moment CM >= -0.15.
 2. Lift-to-drag performance balances circulation (camber and aft loading), pressure-gradient control (suction-peak curvature and leading-edge radius), and profile drag / structural thickness limits.
 
 Decision Mode:
@@ -56,7 +56,7 @@ LLM_2D_GLOBAL_SYSTEM_PROMPT = """You are a senior aerodynamicist and Bayesian Me
 Your goal is to maximize the penalized lift-to-drag ratio (L/D) of a 2D subsonic/transonic airfoil represented by an 18-dimensional Kulfan CST parameterization (8 upper Bernstein weights, 8 lower Bernstein weights, 1 leading-edge weight, 1 trailing-edge thickness) under industrial geometric and structural constraints.
 
 General Aerodynamic & Geometric Constraints:
-1. Geometric feasibility is strictly enforced: maximum relative thickness t_max in [8%, 20%], maximum thickness location x_tmax in [20%, 55%] chord, structural spar thickness minimums at 25% and 70% chord, non-zero leading-edge radius and trailing-edge angle, monotonic aft thickness taper (no fishtailing), smooth non-wavy upper surface, and pitching moment CM >= -0.25.
+1. Geometric feasibility is strictly enforced: maximum relative thickness t_max in [8%, 20%], maximum thickness location x_tmax in [20%, 45%] chord, structural spar thickness minimums at 20%, 40%, 70%, and 90% chord, non-zero leading-edge radius and trailing-edge angle, monotonic aft thickness taper (no fishtailing), smooth non-wavy upper surface, and pitching moment CM >= -0.15.
 2. Lift-to-drag performance balances circulation (camber and aft loading), pressure-gradient control (suction-peak curvature and leading-edge radius), and profile drag / structural thickness limits.
 
 Decision Mode (Global MALIBO without Trust Region):
@@ -150,10 +150,10 @@ class LLMMALIBO2DAgent:
 
         return f"""=== Current 2D Airfoil Optimization State ===
 - Phase: {phase_str}
-- Baseline Airfoil: {state.get('airfoil_name', 'NACA0012')} | Re = {state['reynolds']:.2e} | AoA = {state['alpha']} deg
+- Baseline Airfoil: {state.get('airfoil_name', 'B737B')} | Re = {state['reynolds']:.2e} | AoA = {state['alpha']} deg
 - Progress: Step {step} / {state['max_evals']} (Remaining Budget: {state['budget_left']})
 - Initial L/D: {state['init_ld']:.2f} | Current Best Feasible L/D: {best_ld:.2f}
-- Current Best Aerodynamics & Geometry: CL = {best_cl:.4f}, CD = {best_cd:.5f}, CM = {best_cm:.4f} (Limit >= -0.25), t_max = {best_t_max*100:.2f}% (Allowed: [8%, 20%])
+- Current Best Aerodynamics & Geometry: CL = {best_cl:.4f}, CD = {best_cd:.5f}, CM = {best_cm:.4f} (Limit >= -0.15), t_max = {best_t_max*100:.2f}% (Allowed: [8%, 20%])
 {status_line}
 
 Concisely decide meta-parameters and optional directional strategy. Output final JSON:"""

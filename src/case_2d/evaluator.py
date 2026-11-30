@@ -381,7 +381,7 @@ class AerodynamicEvaluator:
         """
         if self.max_evals is not None and self.eval_count >= self.max_evals:
             raise RuntimeError(
-                f"[NFE Budget Violation in RL-Airfoil] Evaluation count reached max_evals ({self.eval_count} >= {self.max_evals}). "
+                f"[NFE Budget Violation in 2D Airfoil Evaluator] Evaluation count reached max_evals ({self.eval_count} >= {self.max_evals}). "
                 "Further function evaluations are strictly forbidden."
             )
         self.eval_count += 1

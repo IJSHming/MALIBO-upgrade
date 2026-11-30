@@ -1,16 +1,10 @@
-"""CoLT-MALIBO (Constrained LLM-guided Trust-Region MALIBO) 3D Blade Optimizer & Ablation Suite:
-- CoLT-MALIBO : Full method (Obj-TR + Con-TR + LLM + feasibility-aware TR contraction + gamma annealing)
+"""CoLT-MALIBO (Constrained LLM-guided Trust-Region MALIBO) 3D Blade Optimizer & Ablation Suite
+(Bahaj et al., 2007 0.8m 3-Bladed Marine Tidal Turbine, D=63, NFE=300):
+- CoLT-MALIBO : Full method (Obj-TR + Con-TR + LLM + feasible-anchored LFBO + gamma annealing)
 - w/o LLM     : Removes LLM directional offset injection & meta-control
 - w/o Obj-TR  : Removes TuRBO-style objective trust-region box (global + Con-TR + LLM)
 - w/o Con-TR  : Removes SCBO-style Matérn-5/2 constrained feasibility surrogate (Obj-TR + LLM)
-
-Strict parity with frozen 3D baselines (TuRBO-1, Paper-Exact MALIBO, LLM-Meta-TuRBO):
-- Exact same 10 seeds, NFE=300, n_init=15 (Phase VI baseline + 14 symmetric ±0.04 unit perturbations -> 6.1773 ± 0.0280 kW);
-- Exact same pretrained 100-task 3D MALIBO ResFFN checkpoint (zero test leakage);
-- Exact same TuRBO-1 trust-region state machine (L_init=0.8, L_min=0.5**7, L_max=1.6, success_tol=3, failure_tol=6,
-  prob_perturb = 20/63 ~= 0.3175);
-- Exact same stagnation-adaptive LLM protocol (Step 16 post_init + stag >= 10, interval >= 18, step <= 180)
-  and 12 zone-aligned smooth physical modes + 30% directional candidate injection (15 steps, step <= 195).
+- MALIBO      : Paper-Exact Original MALIBO baseline (global, fixed gamma=1/3, raw standardization)
 """
 
 import time
@@ -31,6 +25,7 @@ from src.case_3d.malibo_core import (
 from src.constrained_acquisition import (
     annealed_lfbo_gamma,
     compute_constrained_lfbo_acquisition,
+    feasible_anchored_lfbo_standardize,
 )
 
 
@@ -143,7 +138,8 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
         self.failure_tol = int(failure_tol)
         self.n_success = 0
         self.n_failure = 0
-        self.prob_perturb = min(20.0 / self.dim, 1.0)
+        self.base_prob_perturb = min(20.0 / self.dim, 1.0)
+        self.prob_perturb = self.base_prob_perturb
         self.temperature = 1.0
 
         # LLM stagnation-adaptive directional injection state
@@ -179,6 +175,13 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
         return "MALIBO"
 
     def _adjust_trust_region(self, improved: bool, is_feasible: bool = True) -> None:
+        if self.scale_L_steps_left > 0:
+            self.scale_L_steps_left -= 1
+            if self.scale_L_steps_left == 0:
+                self.scale_L_mult = 1.0
+                self.temperature = 1.0
+                self.prob_perturb = self.base_prob_perturb
+
         if not self.use_trust_region:
             return
 
@@ -203,11 +206,8 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
             self.n_failure = 0
             self.scale_L_mult = 1.0
             self.scale_L_steps_left = 0
-
-        if self.scale_L_steps_left > 0:
-            self.scale_L_steps_left -= 1
-            if self.scale_L_steps_left == 0:
-                self.scale_L_mult = 1.0
+            self.temperature = 1.0
+            self.prob_perturb = self.base_prob_perturb
 
         self.L = float(np.clip(self.base_L * self.scale_L_mult, self.L_min, self.L_max))
 
@@ -262,19 +262,20 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
                         stations = unpack_blade_params(self.best_x)
 
                     st_metrics_list = det.get("geom_metrics", {}).get("station_metrics", [])
+                    span_alpha = det.get("span_alpha_deg", [])
                     state_dict = {
                         "step": step,
                         "trigger_reason": trigger_reason,
                         "max_evals": self.max_evals,
                         "budget_left": self.max_evals - self.eval_count,
-                        "wind_speed": self.evaluator.wind_speed,
+                        "flow_speed": self.evaluator.flow_speed,
                         "rpm": self.evaluator.rpm,
                         "omega": self.evaluator.omega,
-                        "init_power_kW": self.initial_score,
-                        "best_power_kW": self.best_score,
-                        "best_torque_kNm": det.get("torque_kNm", 0.0),
-                        "best_thrust_kN": det.get("thrust_kN", 0.0),
-                        "max_allowable_thrust_kN": self.evaluator.max_allowable_thrust_kN,
+                        "init_power_W": self.initial_score,
+                        "best_power_W": self.best_score,
+                        "best_torque_Nm": det.get("torque_Nm", 0.0),
+                        "best_thrust_N": det.get("thrust_N", 0.0),
+                        "max_allowable_thrust_N": self.evaluator.max_allowable_thrust_N,
                         "best_Cp": det.get("Cp", 0.0),
                         "best_Ct": det.get("Ct", 0.0),
                         "stagnation_counter": self.stagnation_counter,
@@ -286,7 +287,8 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
                                 "radius": s["radius"],
                                 "chord": s["chord"],
                                 "twist": s["twist"],
-                                "max_t_rel": st_metrics_list[k].get("max_t_rel", 0.21) if k < len(st_metrics_list) else 0.21,
+                                "alpha_deg": float(span_alpha[s["global_idx"]]) if len(span_alpha) > s.get("global_idx", 999) else 0.0,
+                                "max_t_rel": st_metrics_list[k].get("max_t_rel", 0.17) if k < len(st_metrics_list) else 0.17,
                             }
                             for k, s in enumerate(stations)
                         ],
@@ -304,13 +306,13 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
                         inter_item["raw_response"] = last_log.get("raw_response")
                     self.intervention_history.append(inter_item)
 
-                    # Apply LLM meta-parameters
+                    # Apply transient bounded LLM meta-parameters
                     self.temperature = float(action.get("exploration_weight", 1.0))
+                    self.scale_L_steps_left = 12
                     if self.use_trust_region:
                         self.scale_L_mult = float(action.get("length_scale_factor", 1.0))
-                        self.scale_L_steps_left = 12
                         self.L = float(np.clip(self.base_L * self.scale_L_mult, self.L_min, self.L_max))
-                        self.prob_perturb = float(action.get("prob_perturb", min(20.0 / d, 1.0)))
+                        self.prob_perturb = float(action.get("prob_perturb", self.base_prob_perturb))
 
                     # Analytical zero-NFE geometry feasibility backtracking on macro shift
                     strat = action.get("directional_strategy")
@@ -328,19 +330,23 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
                     if cand_to_eval is not None:
                         u_best = self.to_unit(self.best_x)
                         u_cand = self.to_unit(cand_to_eval)
-                        diff_u = u_cand - u_best
-                        norm_u = float(np.linalg.norm(diff_u))
-                        if norm_u > 1e-4:
-                            self.guide_direction_unit = diff_u / norm_u
-                            self.guide_direction_steps_left = 15
-
                         cand_score = self.evaluate(cand_to_eval)
                         cand_feas = (cand_score > 0.0)
                         X_unit_list.append(u_cand)
                         Y_minimize_list.append(-float(cand_score))
                         C_feas_list.append(1.0 if cand_feas else 0.0)
 
-                        improved = (cand_score > score_before + 1e-3)
+                        improved = (cand_score > score_before + 1e-2)
+                        if cand_feas:
+                            diff_u = u_cand - u_best
+                            norm_u = float(np.linalg.norm(diff_u))
+                            if norm_u > 1e-4:
+                                self.guide_direction_unit = diff_u / norm_u
+                                self.guide_direction_steps_left = 15 if improved else 6
+                        else:
+                            self.guide_direction_unit = None
+                            self.guide_direction_steps_left = 0
+
                         self._adjust_trust_region(improved, is_feasible=cand_feas)
 
                         if self.eval_count >= self.max_evals:
@@ -348,10 +354,15 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
                         continue
 
             # 2b. MALIBO Laplace adaptation + 70/30 early-stopped residual GBDT
-            y_clean = np.minimum(np.array(Y_minimize_list, dtype=np.float64), 1.0)
-            y_mean = float(np.mean(y_clean))
-            y_std_val = max(float(np.std(y_clean)), 1e-4)
-            y_norm = (y_clean - y_mean) / y_std_val
+            x_obs_np = np.array(X_unit_list, dtype=np.float64)
+            c_obs_np = np.array(C_feas_list, dtype=np.float64)
+            if self.use_gamma_annealing:
+                y_norm = feasible_anchored_lfbo_standardize(np.array(Y_minimize_list, dtype=np.float64), c_obs_np)
+            else:
+                y_clean = np.minimum(np.array(Y_minimize_list, dtype=np.float64), 50.0)
+                y_mean = float(np.mean(y_clean))
+                y_std_val = max(float(np.std(y_clean)), 1e-4)
+                y_norm = (y_clean - y_mean) / y_std_val
             gamma_t = (
                 annealed_lfbo_gamma(step, self.n_init, self.max_evals, self.gamma, self.gamma_end)
                 if self.use_gamma_annealing
@@ -359,8 +370,6 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
             )
             tau_std = float(np.quantile(y_norm, gamma_t))
 
-            x_obs_np = np.array(X_unit_list, dtype=np.float64)
-            c_obs_np = np.array(C_feas_list, dtype=np.float64)
             x_obs_tensor = torch.from_numpy(x_obs_np.astype(np.float32)).to(self.device)
             y_obs_tensor = torch.from_numpy(y_norm.astype(np.float32)).to(self.device)
 
@@ -445,7 +454,7 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
             Y_minimize_list.append(-float(new_score))
             C_feas_list.append(1.0 if new_feas else 0.0)
 
-            improved = (new_score > score_before + 1e-3)
+            improved = (new_score > score_before + 1e-2)
             self._adjust_trust_region(improved, is_feasible=new_feas)
 
         elapsed = time.time() - t0
@@ -460,15 +469,15 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
             "best_x": [float(v) for v in self.best_x],
             "post_init_feasibility_rate": float(np.mean(post_init_feas)) if post_init_feas else 1.0,
             "detailed": {
+                "power_W": float(det.get("power_W", 0.0)),
                 "power_kW": float(det.get("power_kW", 0.0)),
-                "power_MW": float(det.get("power_MW", 0.0)),
                 "torque_Nm": float(det.get("torque_Nm", 0.0)),
-                "torque_kNm": float(det.get("torque_kNm", 0.0)),
+                "thrust_N": float(det.get("thrust_N", 0.0)),
                 "thrust_kN": float(det.get("thrust_kN", 0.0)),
                 "Cp": float(det.get("Cp", 0.0)),
                 "Ct": float(det.get("Ct", 0.0)),
                 "is_feasible": bool(det.get("is_feasible", det.get("feasible", False))),
-                "total_penalty": float(det.get("total_penalty", det.get("total_penalty_kW", 0.0))),
+                "total_penalty": float(det.get("total_penalty", 0.0)),
                 "span_radii": [float(v) for v in det.get("span_radii", [])],
                 "span_chord": [float(v) for v in det.get("span_chord", [])],
                 "span_twist_deg": [float(v) for v in det.get("span_twist_deg", [])],

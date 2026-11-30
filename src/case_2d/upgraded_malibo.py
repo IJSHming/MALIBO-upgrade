@@ -1,15 +1,10 @@
-"""CoLT-MALIBO (Constrained LLM-guided Trust-Region MALIBO) 2D Optimizer & Ablation Suite:
-- CoLT-MALIBO : Full method (Obj-TR + Con-TR + LLM + feasibility-aware TR contraction + gamma annealing)
+"""CoLT-MALIBO (Constrained LLM-guided Trust-Region MALIBO) 2D Optimizer & Ablation Suite
+(Boeing 737B, Re=5.5e6, AoA=2.0 deg, D=18, NFE=300):
+- CoLT-MALIBO : Full method (Obj-TR + Con-TR + LLM + feasible-anchored LFBO + gamma annealing)
 - w/o LLM     : Removes LLM directional offset injection & meta-control
 - w/o Obj-TR  : Removes TuRBO-style objective trust-region box (global + Con-TR + LLM)
 - w/o Con-TR  : Removes SCBO-style Matérn-5/2 constrained feasibility surrogate (Obj-TR + LLM)
-
-Strict parity with frozen 2D baselines (TuRBO-1, Paper-Exact MALIBO, LLM-Meta-TuRBO):
-- Exact same 10 seeds, NFE=300, n_init=15 (NACA0012 + 14 symmetric ±0.03 perturbations -> Step-15 = 72.47 ± 2.24);
-- Exact same pretrained 250-task 2D MALIBO ResFFN checkpoint (zero test leakage);
-- Exact same TuRBO-1 trust-region state machine (L_init=0.8, L_min=0.5**7, L_max=1.6, success_tol=3, failure_tol=4);
-- Exact same stagnation-adaptive LLM protocol (Step 16 post_init + stag >= 10, interval >= 18, step <= 180)
-  and 4 orthogonal smooth CST deformation modes + 30% directional candidate injection (15 steps, step <= 195).
+- MALIBO      : Paper-Exact Original MALIBO baseline (global, fixed gamma=1/3, raw standardization)
 """
 
 import time
@@ -17,7 +12,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import torch
 
-from src.case_2d.airfoil_utils import theta_to_coordinates
+from src.case_2d.airfoil_utils import BASELINE_AIRFOIL_NAME, theta_to_coordinates
 from src.case_2d.base_optimizer import BaseAirfoilOptimizer
 from src.case_2d.evaluator import AerodynamicEvaluator
 from src.case_2d.llm_agent import LLMMALIBO2DAgent
@@ -30,6 +25,7 @@ from src.case_2d.malibo_core import (
 from src.constrained_acquisition import (
     annealed_lfbo_gamma,
     compute_constrained_lfbo_acquisition,
+    feasible_anchored_lfbo_standardize,
 )
 
 
@@ -130,7 +126,8 @@ class UpgradedMALIBO2DOptimizer(BaseAirfoilOptimizer):
         self.failure_tol = int(failure_tol)
         self.n_success = 0
         self.n_failure = 0
-        self.prob_perturb = min(20.0 / len(self.x0), 1.0)
+        self.base_prob_perturb = min(20.0 / len(self.x0), 1.0)
+        self.prob_perturb = self.base_prob_perturb
         self.temperature = 1.0
 
         # LLM stagnation-adaptive directional injection state
@@ -172,6 +169,13 @@ class UpgradedMALIBO2DOptimizer(BaseAirfoilOptimizer):
         pass
 
     def _adjust_trust_region(self, improved: bool, is_feasible: bool = True) -> None:
+        if self.scale_L_steps_left > 0:
+            self.scale_L_steps_left -= 1
+            if self.scale_L_steps_left == 0:
+                self.scale_L_mult = 1.0
+                self.temperature = 1.0
+                self.prob_perturb = self.base_prob_perturb
+
         if not self.use_trust_region:
             return
 
@@ -192,12 +196,9 @@ class UpgradedMALIBO2DOptimizer(BaseAirfoilOptimizer):
                 self.base_L = self.L_init
                 self.scale_L_mult = 1.0
                 self.scale_L_steps_left = 0
+                self.temperature = 1.0
+                self.prob_perturb = self.base_prob_perturb
             self.n_failure = 0
-
-        if self.scale_L_steps_left > 0:
-            self.scale_L_steps_left -= 1
-            if self.scale_L_steps_left == 0:
-                self.scale_L_mult = 1.0
 
         self.L = float(np.clip(self.base_L * self.scale_L_mult, self.L_min, self.L_max))
 
@@ -254,7 +255,7 @@ class UpgradedMALIBO2DOptimizer(BaseAirfoilOptimizer):
                     )
                     det = self.evaluator.evaluate_detailed(self.best_x)
                     state_dict = {
-                        "airfoil_name": "NACA0012",
+                        "airfoil_name": BASELINE_AIRFOIL_NAME,
                         "reynolds": self.evaluator.Re,
                         "alpha": self.evaluator.alpha,
                         "step": step,
@@ -286,11 +287,11 @@ class UpgradedMALIBO2DOptimizer(BaseAirfoilOptimizer):
                         inter_item["raw_response"] = last_log.get("raw_response")
                     self.intervention_history.append(inter_item)
 
-                    # Apply LLM meta-parameters
+                    # Apply transient bounded LLM meta-parameters
                     self.temperature = float(action["exploration_weight"])
+                    self.scale_L_steps_left = 12
                     if self.use_trust_region:
                         self.scale_L_mult = float(action["length_scale_factor"])
-                        self.scale_L_steps_left = 12
                         self.L = float(np.clip(self.base_L * self.scale_L_mult, self.L_min, self.L_max))
                         self.prob_perturb = float(action["prob_perturb"])
 
@@ -314,12 +315,6 @@ class UpgradedMALIBO2DOptimizer(BaseAirfoilOptimizer):
                     if cand_to_eval is not None:
                         u_best = to_unit(self.best_x)
                         u_cand = to_unit(cand_to_eval)
-                        diff_u = u_cand - u_best
-                        norm_u = float(np.linalg.norm(diff_u))
-                        if norm_u > 1e-4:
-                            self.guide_direction_unit = diff_u / norm_u
-                            self.guide_direction_steps_left = 15
-
                         cand_score = self.evaluate(cand_to_eval)
                         cand_feas = (cand_score > -5.0)
                         X_unit.append(u_cand)
@@ -327,6 +322,16 @@ class UpgradedMALIBO2DOptimizer(BaseAirfoilOptimizer):
                         C_feas.append(1.0 if cand_feas else 0.0)
 
                         improved = (cand_score > score_before + 1e-3)
+                        if cand_feas:
+                            diff_u = u_cand - u_best
+                            norm_u = float(np.linalg.norm(diff_u))
+                            if norm_u > 1e-4:
+                                self.guide_direction_unit = diff_u / norm_u
+                                self.guide_direction_steps_left = 15 if improved else 6
+                        else:
+                            self.guide_direction_unit = None
+                            self.guide_direction_steps_left = 0
+
                         self._adjust_trust_region(improved, is_feasible=cand_feas)
 
                         if self.eval_count >= self.max_evals:
@@ -336,10 +341,13 @@ class UpgradedMALIBO2DOptimizer(BaseAirfoilOptimizer):
             # 2b. MALIBO Laplace adaptation + 70/30 early-stopped residual GBDT
             X_arr = np.array(X_unit, dtype=np.float64)
             C_arr = np.array(C_feas, dtype=np.float64)
-            y_clean = np.minimum(np.array(Y_min, dtype=np.float64), 10.0)
-            y_mean = float(np.mean(y_clean))
-            y_std_val = max(float(np.std(y_clean)), 1e-4)
-            y_norm = (y_clean - y_mean) / y_std_val
+            if self.use_gamma_annealing:
+                y_norm = feasible_anchored_lfbo_standardize(np.array(Y_min, dtype=np.float64), C_arr)
+            else:
+                y_clean = np.minimum(np.array(Y_min, dtype=np.float64), 10.0)
+                y_mean = float(np.mean(y_clean))
+                y_std_val = max(float(np.std(y_clean)), 1e-4)
+                y_norm = (y_clean - y_mean) / y_std_val
             gamma_t = (
                 annealed_lfbo_gamma(step, self.n_init, self.max_evals, self.gamma, self.gamma_end)
                 if self.use_gamma_annealing

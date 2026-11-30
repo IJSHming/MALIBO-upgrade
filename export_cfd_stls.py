@@ -1,42 +1,50 @@
-"""MALIBO-upgrade 高保真水密 CFD STL 表面网格导出脚本（100% 仓库解耦）。
+"""MALIBO-upgrade 高保真水密 CFD STL 表面网格导出脚本（100% 仓库解耦，覆盖论文展示的全部构型）。
 
-在 `cfd_models/` 目录生成供真实 RANS/URANS CFD 验证使用的 100% 水密 (Watertight, Closed 2-Manifold) STL 模型：
-1. 2D 强约束翼型算例 (c=1.0 m, z in [0, 0.1] m, 保留精确后缘有限厚度 TE_thickness):
-   - `airfoil_naca0012_baseline.stl`    : 初始 NACA 0012 基准翼型
-   - `airfoil_colt_malibo_median.stl`   : CoLT-MALIBO 中位数代表性最优翼型 (与 fig5 完全一致)
-2. 3D NREL Phase VI 风机叶片算例 (r in [1.2575, 5.0290] m, 0.30c 变桨轴, 闭口尾缘 t_TE=0):
-   - `blade_nrel_phase6_baseline.stl`   : NREL Phase VI (S809) 原始基准叶片
-   - `blade_colt_malibo_peak.stl`       : CoLT-MALIBO 10 种子峰值最优叶片 (与 fig6 完全一致)
+在 `cfd_models/` 目录生成供真实 RANS/URANS CFD 验证使用的 100% 水密 (Watertight, Closed 2-Manifold) STL 模型（共 10 个文件）：
+1. 2D 强约束翼型算例 (Boeing 737B, c=1.0 m, z in [0, 0.1] m, 保留精确后缘有限厚度 TE_thickness; 与 fig5 完全一致):
+   - `airfoil_b737b_baseline.stl`
+   - `airfoil_turbo_median.stl`
+   - `airfoil_malibo_median.stl`
+   - `airfoil_llm_meta_turbo_median.stl`
+   - `airfoil_colt_malibo_median.stl`
+2. 3D 潮流能水轮机叶片算例 (Bahaj et al., 2007, r in [0.080, 0.400] m, 0.30c 变桨轴, 闭口尾缘 t_TE=0; 与 fig6 完全一致):
+   - `blade_bahaj_baseline.stl`
+   - `blade_turbo_peak.stl`
+   - `blade_malibo_peak.stl`
+   - `blade_llm_meta_turbo_peak.stl`
+   - `blade_colt_malibo_peak.stl`
 
-端盖剖分严格采用逐条带 (strip) 内部三角化算法，保证无论翼型弯度或下表面 S809 反弯多强均 100% 无自交且法向一致朝外。
+端盖剖分严格采用逐条带 (strip) 内部三角化算法，保证无论翼型弯度多强均 100% 无自交且法向一致朝外。
 """
 
 import json
 import os
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
 import aerosandbox as asb
 import numpy as np
 import trimesh
 
-from src.case_2d.airfoil_utils import get_naca0012_theta
+from src.case_2d.airfoil_utils import get_b737b_theta
 from src.case_2d.evaluator import AerodynamicEvaluator
 from src.case_3d.blade_geometry import (
+    BASELINE_FLOW_SPEED,
     BASELINE_PITCH_DEG,
+    BASELINE_RPM,
     BEM_NUM_SECTIONS,
     BLADE_ROOT_RADIUS,
-    HUB_FLANGE_RADIUS,
     HUB_RADIUS,
     PITCH_AXIS_FRAC,
     ROTOR_RADIUS,
+    SEAWATER_DENSITY,
+    SEAWATER_VISCOSITY,
 )
 from src.case_3d.parameterizations import BSplineBladeModel
 
 
 def _triangulate_airfoil_cap(n_chord: int, is_blunt_te: bool, u_idx_fn, l_idx_fn, offset: int, flip: bool) -> List[List[int]]:
-    """逐条带 (strip) 精确三角化单个翼型截面端盖，绝对不出现凹多边形自交。"""
+    """逐条带 (strip) 精确三角化单个翼型/水翼截面端盖，绝对不出现凹多边形自交。"""
     tris: List[List[int]] = []
-    # LE triangle
     tris.append([offset + u_idx_fn(0), offset + l_idx_fn(1), offset + u_idx_fn(1)])
     last_strip_end = n_chord - 1 if is_blunt_te else n_chord - 2
     for i in range(1, last_strip_end):
@@ -140,12 +148,12 @@ def build_3d_blade_stl(
     model_bs: BSplineBladeModel,
     n_chord: int = 80,
 ) -> trimesh.Trimesh:
-    """将 63 维 B-Spline NREL Phase VI 叶片放样为 100% 水密 2-Manifold 3D STL 实体网格。
+    """将 63 维 B-Spline Bahaj (2007) 潮流能水轮机叶片放样为 100% 水密 2-Manifold 3D STL 实体网格。
 
-    严格对齐 3D-wind-turbine-blade/cfd_models/ 坐标系与闭口尾缘规范：
-    - Z 轴: 展向半径 r in [1.2575, 5.0290] m (31 全余弦加密截面)
-    - X 轴: 弦向局部坐标 (0.30c 变桨旋转轴)
-    - Y 轴: 厚度法向局部坐标
+    坐标系规范：
+    - Z 轴: 展向半径 r in [0.0800, 0.4000] m (31 全余弦加密截面)
+    - X 轴: 局部弦向坐标 (0.30c 变桨旋转轴)
+    - Y 轴: 局部厚度法向坐标
     - 闭口尖尾缘 (TE_thickness = 0.0)，根/尖端盖采用严格内部逐条带三角化。
     """
     span_data = model_bs.to_span_data(x_vec, n_stations=BEM_NUM_SECTIONS)
@@ -157,9 +165,6 @@ def build_3d_blade_stl(
 
     beta_c = np.linspace(0.0, np.pi, n_chord)
     x_c = 0.5 * (1.0 - np.cos(beta_c))
-
-    # 闭口尖尾缘每个截面 2*n_chord - 2 个唯一顶点:
-    # 0 = LE(0,0), 1..n_chord-1 = 上表面(1..TE), n_chord..2*n_chord-3 = 下表面(1..n_chord-2)
     n_sec = 2 * n_chord - 2
 
     def u_idx(i: int) -> int:
@@ -218,7 +223,6 @@ def build_3d_blade_stl(
             faces.append([off0 + a, off0 + b, off1 + b])
             faces.append([off0 + a, off1 + b, off1 + a])
 
-    # 根部端盖 (z = 1.2575 m, 法向 -Z) 与 叶尖端盖 (z = 5.0290 m, 法向 +Z)
     faces.extend(_triangulate_airfoil_cap(n_chord, False, u_idx, l_idx, offset=0, flip=True))
     faces.extend(_triangulate_airfoil_cap(n_chord, False, u_idx, l_idx, offset=(n_st - 1) * n_sec, flip=False))
 
@@ -233,27 +237,26 @@ def build_3d_blade_stl(
 def main():
     out_dir = "cfd_models"
     os.makedirs(out_dir, exist_ok=True)
+    # 清理旧版残留 STL
+    for f in os.listdir(out_dir):
+        if f.endswith(".stl"):
+            os.remove(os.path.join(out_dir, f))
 
     with open("results/ablation_2d_results.json", "r", encoding="utf-8") as f:
         d2 = json.load(f)
     with open("results/ablation_3d_results.json", "r", encoding="utf-8") as f:
         d3 = json.load(f)
 
-    # ---------------- 1. 导出 2D 翼型水密 STL ----------------
+    # ---------------- 1. 导出 2D 翼型水密 STL（Baseline + Group 1 全部 4 种方法） ----------------
     cond2 = d2["condition"]
-    ev2 = AerodynamicEvaluator(reynolds=float(cond2["reynolds"]), alpha=float(cond2["alpha"]), max_evals=10)
-    x0_2d = get_naca0012_theta()
+    ev2 = AerodynamicEvaluator(reynolds=float(cond2["reynolds"]), alpha=float(cond2["alpha"]))
+    x0_2d = get_b737b_theta()
     det0_2d = ev2.evaluate_detailed(x0_2d)
-
-    colt_2d_runs = d2["results"]["CoLT-MALIBO"]
-    scores_2d = np.array([r["best_score"] for r in colt_2d_runs], dtype=np.float64)
-    med_idx_2d = int(np.argsort(scores_2d)[len(scores_2d) // 2])
-    colt_2d_med = colt_2d_runs[med_idx_2d]
 
     items_2d = [
         (
-            "airfoil_naca0012_baseline.stl",
-            "基准翼型 NACA 0012",
+            "airfoil_b737b_baseline.stl",
+            "基准翼型 Boeing 737B",
             "N/A",
             x0_2d,
             {
@@ -265,21 +268,32 @@ def main():
                 "te_thickness": float(x0_2d[17]),
             },
         ),
-        (
-            "airfoil_colt_malibo_median.stl",
-            "CoLT-MALIBO（2D 中位数最优）",
-            str(colt_2d_med["seed"]),
-            np.array(colt_2d_med["best_x"], dtype=np.float64),
-            {
-                "ld": float(colt_2d_med["best_score"]),
-                "cl": float(colt_2d_med["detailed"]["cl"]),
-                "cd": float(colt_2d_med["detailed"]["cd"]),
-                "cm": float(colt_2d_med["detailed"]["cm"]),
-                "t_max": float(colt_2d_med["detailed"]["t_max"]),
-                "te_thickness": float(colt_2d_med["best_x"][17]),
-            },
-        ),
     ]
+
+    method_2d_map = [
+        ("Vanilla-TuRBO",  "airfoil_turbo_median.stl",          "TuRBO-1（中位数）"),
+        ("MALIBO",         "airfoil_malibo_median.stl",         "MALIBO 原版（中位数）"),
+        ("LLM-Meta-TuRBO", "airfoil_llm_meta_turbo_median.stl", "LLM-Meta-TuRBO（中位数）"),
+        ("CoLT-MALIBO",    "airfoil_colt_malibo_median.stl",    "CoLT-MALIBO（中位数最优）"),
+    ]
+    for m_key, fname, desc in method_2d_map:
+        runs = d2["results"][m_key]
+        scores = np.array([r["best_score"] for r in runs], dtype=np.float64)
+        med_row = runs[int(np.argsort(scores)[len(scores) // 2])]
+        items_2d.append((
+            fname,
+            desc,
+            str(med_row["seed"]),
+            np.array(med_row["best_x"], dtype=np.float64),
+            {
+                "ld": float(med_row["best_score"]),
+                "cl": float(med_row["detailed"]["cl"]),
+                "cd": float(med_row["detailed"]["cd"]),
+                "cm": float(med_row["detailed"]["cm"]),
+                "t_max": float(med_row["detailed"]["t_max"]),
+                "te_thickness": float(med_row["best_x"][17]),
+            },
+        ))
 
     rows_2d_md = []
     for fname, desc, seed_s, theta, info in items_2d:
@@ -296,41 +310,48 @@ def main():
             f"{mesh.is_watertight} | {mesh.volume:.6f} | {mesh.area:.4f} |"
         )
 
-    # ---------------- 2. 导出 3D 风机叶片水密 STL ----------------
+    # ---------------- 2. 导出 3D 潮流能水轮机叶片水密 STL（Baseline + Group 1 全部 4 种方法） ----------------
     meta3 = d3["metadata"]
-    base_p = float(meta3["baseline_power_kW"])
-    wind_v = float(meta3.get("wind_speed", 7.0))
-    rpm_v = float(meta3.get("rpm", 72.0))
+    base_p = float(meta3["baseline_power_W"])
+    flow_v = float(meta3.get("flow_speed", BASELINE_FLOW_SPEED))
+    rpm_v = float(meta3.get("rpm", BASELINE_RPM))
     pitch_v = float(meta3.get("pitch_angle_deg", BASELINE_PITCH_DEG))
-    tsr = (rpm_v * 2.0 * np.pi / 60.0) * ROTOR_RADIUS / wind_v
+    tsr = float(meta3.get("tsr", 5.0))
 
     model_bs = BSplineBladeModel()
     x0_3d = model_bs.get_x0()
-    colt_3d_runs = d3["results"]["CoLT-MALIBO"]
-    colt_3d_peak = max(colt_3d_runs, key=lambda r: r["best_score"])
+    base_thrust = float(meta3["baseline_thrust_N"])
+    max_thrust_lim = float(meta3["max_allowable_thrust_N"])
 
-    base_thrust = float(meta3.get("baseline_detailed", {}).get("thrust_kN", 1.2134))
-    max_thrust_lim = float(meta3.get("max_allowable_thrust_kN", base_thrust * 1.15))
     items_3d = [
         (
-            "blade_nrel_phase6_baseline.stl",
-            "基准叶片 NREL Phase VI (S809)",
+            "blade_bahaj_baseline.stl",
+            "基准叶片 Bahaj (2007) NACA 63-8xx",
             "N/A",
             x0_3d,
             base_p,
             base_thrust,
-            float(meta3.get("baseline_detailed", {}).get("Cp", 0.3693)),
-        ),
-        (
-            "blade_colt_malibo_peak.stl",
-            "CoLT-MALIBO（3D 峰值最优）",
-            str(colt_3d_peak["seed"]),
-            np.array(colt_3d_peak["best_x"], dtype=np.float64),
-            float(colt_3d_peak["best_score"]),
-            float(colt_3d_peak["detailed"]["thrust_kN"]),
-            float(colt_3d_peak["detailed"]["Cp"]),
+            float(meta3["baseline_Cp"]),
         ),
     ]
+    method_3d_map = [
+        ("TuRBO",          "blade_turbo_peak.stl",          "TuRBO-1（峰值）"),
+        ("MALIBO",         "blade_malibo_peak.stl",         "MALIBO 原版（峰值）"),
+        ("LLM-Meta-TuRBO", "blade_llm_meta_turbo_peak.stl", "LLM-Meta-TuRBO（峰值）"),
+        ("CoLT-MALIBO",    "blade_colt_malibo_peak.stl",    "CoLT-MALIBO（峰值最优）"),
+    ]
+    for m_key, fname, desc in method_3d_map:
+        runs = d3["results"][m_key]
+        peak_row = max(runs, key=lambda r: r["best_score"])
+        items_3d.append((
+            fname,
+            desc,
+            str(peak_row["seed"]),
+            np.array(peak_row["best_x"], dtype=np.float64),
+            float(peak_row["best_score"]),
+            float(peak_row["detailed"]["thrust_N"]),
+            float(peak_row["detailed"]["Cp"]),
+        ))
 
     rows_3d_md = []
     base_vol = None
@@ -346,25 +367,25 @@ def main():
             dv_str = f"{dv_pct:+.2f}%"
         gain_str = "基准" if seed_s == "N/A" else f"{(pwr - base_p) / base_p * 100.0:+.2f}%"
         print(
-            f"[3D {desc}] Seed={seed_s} | P={pwr:.4f} kW ({gain_str}) | T={thrust:.4f} kN | "
-            f"Watertight={mesh.is_watertight} | Vol={mesh.volume:.6f} m^3 ({dv_str}) | Area={mesh.area:.4f} m^2 -> {path}"
+            f"[3D {desc}] Seed={seed_s} | P={pwr:.2f} W ({gain_str}) | T={thrust:.2f} N | "
+            f"Watertight={mesh.is_watertight} | Vol={mesh.volume*1e6:.2f} cm^3 ({dv_str}) | Area={mesh.area*1e4:.2f} cm^2 -> {path}"
         )
         rows_3d_md.append(
-            f"| `{fname}` | {desc} | `{seed_s}` | {pwr:.4f} ({gain_str}) | {cp:.4f} | {thrust:.4f} | "
-            f"{mesh.is_watertight} | {mesh.volume:.6f} ({dv_str}) | {mesh.area:.4f} |"
+            f"| `{fname}` | {desc} | `{seed_s}` | {pwr:.2f} ({gain_str}) | {cp:.4f} | {thrust:.2f} | "
+            f"{mesh.is_watertight} | {mesh.volume*1e6:.2f} ({dv_str}) | {mesh.area*1e4:.2f} |"
         )
 
     md_lines = [
         "# 高保真 CFD 验证用水密 STL 几何模型清单（MALIBO-upgrade）",
         "",
-        "本目录包含 `CoLT-MALIBO`（完整升级版 MALIBO）在 2D 强约束翼型与 3D NREL Phase VI 风机叶片两个基准算例中得到的最终代表性构型，以及对应原始基准几何的 **100% 水密闭合（Watertight, Closed 2-Manifold）** STL 表面实体网格，可直接导入 OpenFOAM (`snappyHexMesh`)、ANSYS Fluent Meshing 或 STAR-CCM+ 开展高保真 RANS/URANS 气动验证。",
+        "本目录包含论文中所有展示几何形状的 **100% 水密闭合（Watertight, Closed 2-Manifold）** STL 表面实体网格（2D Boeing 737B 翼型 5 个 + 3D Bahaj 2007 潮流能水轮机叶片 5 个，共 10 个），可直接导入 OpenFOAM (`snappyHexMesh`)、ANSYS Fluent Meshing 或 STAR-CCM+ 开展高保真 RANS/URANS 验证。",
         "",
         "---",
         "",
-        "## 1. 2D 强约束翼型算例 STL（与 `figures/fig5_2d_airfoil_shapes` 中位数构型严格一致）",
+        "## 1. 2D 强约束翼型算例 STL（与 `figures/fig5_2d_airfoil_shapes` 严格一一对应）",
         "",
         "- **坐标系与拉伸规范**：$X \\in [0.0, 1.0]\\,\\text{m}$（单位弦长 $c = 1.0\\,\\text{m}$），$Y$ 为弯度与厚度法向（保留精确 Kulfan CST 后缘有限厚度 $t_{\\text{TE}}$），$Z \\in [0.0, 0.1]\\,\\text{m}$（展向拉伸 $b = 0.1c$ 适配 2D/对称面 RANS 网格）；上下表面各 200 余弦加密节点，端盖采用精确逐条带内部三角化。",
-        f"- **基准工况**：不可压亚声速流，$Re = {float(cond2['reynolds']):.1e}$，$\\alpha = {float(cond2['alpha']):.1f}^\\circ$（海平面标准空气下 $U_\\infty \\approx 51.1\\,\\text{{m/s}}$）。",
+        f"- **基准工况**：不可压亚声速流，$Re = {float(cond2['reynolds']):.1e}$，$\\alpha = {float(cond2['alpha']):.1f}^\\circ$（海平面标准空气下 $U_\\infty \\approx 80.3\\,\\text{{m/s}}$）。",
         "",
         "| 文件名 | 几何构型 | 对应随机种子 | NeuralFoil $L/D$ | $C_L$ | $C_D$ | $C_M$ | 最大厚度 $t_{\\max}/c$ | 后缘厚度 $t_{\\text{TE}}/c$ | 水密校验 | 体积 ($\\text{m}^3$) | 表面积 ($\\text{m}^2$) |",
         "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
@@ -372,25 +393,25 @@ def main():
         "",
         "### 2D CFD 网格建议",
         "- 建议采用 SST $k$-$\\omega$（推荐耦合 $\\gamma$-$Re_\\theta$ 转捩模型以对齐 NeuralFoil/XFoil 自然转捩物理）；",
-        "- 为满足 $y^+ \\le 1$，首层边界层网格厚度建议取 $y_1 \\approx 6.5 \\times 10^{-6}\\,\\text{m}$（增长率 1.15–1.20，35–45 层），远场半径 $\\ge 20c$，两侧 $z = 0$ 与 $z = 0.1\\,\\text{m}$ 设为 `symmetry` / `empty`。",
+        "- 为满足 $y^+ \\le 1$（$Re = 5.5 \\times 10^6,\\, c = 1.0\\,\\text{m}$），首层边界层网格厚度建议取 $y_1 \\approx 4.3 \\times 10^{-6}\\,\\text{m}$（增长率 1.15–1.20，35–45 层），远场半径 $\\ge 20c$，两侧 $z = 0$ 与 $z = 0.1\\,\\text{m}$ 设为 `symmetry` / `empty`。",
         "",
         "---",
         "",
-        "## 2. 3D NREL Phase VI 风机叶片算例 STL（与 `figures/fig6_*` 峰值构型严格一致）",
+        "## 2. 3D Bahaj (2007) 潮流能水轮机叶片算例 STL（与 `figures/fig6_*` 严格一一对应）",
         "",
-        f"- **坐标系规范**（严格对齐 `3D-wind-turbine-blade/cfd_models/` 与 NREL/TP-500-29955）：",
-        f"  - **Z 轴**：展向半径 $r \\in [{BLADE_ROOT_RADIUS:.4f}, {ROTOR_RADIUS:.4f}]\\,\\text{{m}}$（净气动升力段展长 $L = {ROTOR_RADIUS - BLADE_ROOT_RADIUS:.4f}\\,\\text{{m}}$，31 截面全余弦加密放样；物理轮毂法兰在 $r = {HUB_FLANGE_RADIUS:.4f}\\,\\text{{m}}$，过渡段在 $r = {HUB_RADIUS:.4f}\\text{{--}}{BLADE_ROOT_RADIUS:.4f}\\,\\text{{m}}$）；",
+        "- **坐标系规范**（严格对齐 Bahaj et al., 2007, *Renewable Energy*, 32(3), 407–426, Table 1）：",
+        f"  - **Z 轴**：展向半径 $r \\in [{BLADE_ROOT_RADIUS:.4f}, {ROTOR_RADIUS:.4f}]\\,\\text{{m}}$（净水动力升力段展长 $L_b = {ROTOR_RADIUS - BLADE_ROOT_RADIUS:.4f}\\,\\text{{m}}$，31 截面全余弦加密放样；转子直径 $D = 0.800\\,\\text{{m}}$，三叶片 $B = 3$，轮毂半径 $r_{{\\text{{hub}}}} = {HUB_RADIUS:.4f}\\,\\text{{m}}$）；",
         f"  - **X 轴**：局部弦向，以 {int(PITCH_AXIS_FRAC*100)}% 弦长处 $(x/c = {PITCH_AXIS_FRAC:.2f})$ 为变桨扭转中心轴；",
-        "  - **Y 轴**：翼型厚度法向，采用闭口尖尾缘 ($t_{\\text{TE}} = 0.0$)。",
-        f"- **额定验证工况 (Sequence H)**：来流风速 $V_\\infty = {wind_v:.2f}\\,\\text{{m/s}}$，转速 $\\Omega = {rpm_v:.1f}\\,\\text{{rpm}}$（叶尖速比 $\\lambda = {tsr:.2f}$），桨距角 $\\theta_{{p,75\\%}} = {pitch_v:.3f}^\\circ$（等效叶尖 $3.0^\\circ$），轴向推力上限 $T_{{\\max}} = {max_thrust_lim:.4f}\\,\\text{{kN}}$（基准推力 $1.15\\times$），空气密度 $\\rho = 1.225\\,\\text{{kg/m}}^3$，动力黏度 $\\mu = 1.789 \\times 10^{{-5}}\\,\\text{{Pa}}\\cdot\\text{{s}}$。",
+        "  - **Y 轴**：水翼厚度法向，采用闭口尖尾缘 ($t_{\\text{TE}} = 0.0$)。",
+        f"- **目标验证工况（抗空化顺桨工况）**：来流海水流速 $V_\\infty = {flow_v:.2f}\\,\\text{{m/s}}$，转速 $\\Omega = {rpm_v:.2f}\\,\\text{{rpm}}$（叶尖速比 $\\lambda = {tsr:.1f}$），叶根桨距角 $\\theta_{{\\text{{hub}}}} = {pitch_v + 15.0:.1f}^\\circ$（叶尖桨距角 $\\theta_{{\\text{{tip}}}} = {pitch_v:.1f}^\\circ$），轴向推力上限 $T_{{\\max}} = {max_thrust_lim:.2f}\\,\\text{{N}}$（基准推力 $1.15\\times$），海水密度 $\\rho = {SEAWATER_DENSITY:.1f}\\,\\text{{kg/m}}^3$，动力黏度 $\\mu = {SEAWATER_VISCOSITY:.2e}\\,\\text{{Pa}}\\cdot\\text{{s}}$。",
         "",
-        "| 文件名 | 几何构型 | 对应随机种子 | 气动功率 (kW) | $C_p$ | 轴向推力 (kN) | 水密校验 | 实体体积 ($\\text{m}^3$) | 表面积 ($\\text{m}^2$) |",
+        "| 文件名 | 几何构型 | 对应随机种子 | 水动力功率 (W) | $C_p$ | 轴向推力 (N) | 水密校验 | 实体体积 ($\\text{cm}^3$) | 表面积 ($\\text{cm}^2$) |",
         "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
         *rows_3d_md,
         "",
-        "### 3D CFD 网格建议",
-        "- 在 $Re \\approx 8 \\times 10^5$（$V_{\\text{rel}} \\approx 26\\,\\text{m/s},\\, c \\approx 0.48\\,\\text{m}$）条件下，为使 SST $k$-$\\omega$ 满足 $y^+ \\le 1$，首层棱柱层厚度建议取 $y_1 \\approx 2.5 \\times 10^{-5}\\,\\text{m}$ ($0.025\\,\\text{mm}$)；",
-        "- 其余基线叶片（`TuRBO-1`、`LLM-Meta-TuRBO`、`MALIBO` 原版）的水密 STL 网格已保存在 `3D-wind-turbine-blade/cfd_models/`，本目录 `blade_colt_malibo_peak.stl` 与其采用 100% 一致的坐标系与放样规范，可直接同框进行 CFD 对比验证。",
+        "### 3D 潮流能水轮机 CFD 网格建议",
+        "- 在海水 $Re_c \\approx 1.7 \\times 10^5\\text{--}2.5 \\times 10^5$（中展 $r = 0.24\\,\\text{m}$ 处 $V_{\\text{rel}} \\approx 5.5\\,\\text{m/s},\\, c \\approx 0.035\\,\\text{m}$）条件下，为使 SST $k$-$\\omega$（建议耦合 $\\gamma$-$Re_\\theta$ 转捩模型）满足 $y^+ \\le 1$，首层棱柱层厚度建议取 $y_1 \\approx 3.8 \\times 10^{-6}\\,\\text{m}$ ($3.8\\,\\mu\\text{m}$)，增长率 1.15–1.20，25–35 层；",
+        "- 建议采用 $120^\\circ$ 单叶片旋转周期计算域（MRF / Sliding Mesh），将叶片绕 $Z$ 轴在 $0.30c$ 处叠加 $\\theta_{\\text{tip}} = 10.0^\\circ$（即叶根 $25.0^\\circ$）安装桨距角后装配于 $r_{\\text{hub}} = 0.050\\,\\text{m}$ 轮毂圆柱面。",
     ]
 
     readme_path = os.path.join(out_dir, "README.md")
