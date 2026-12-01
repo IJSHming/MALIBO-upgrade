@@ -66,10 +66,10 @@
 ### 3.1 出版级可视化图表（`figures/`，纯色实线，同步导出 300 DPI PNG + 矢量 PDF）
 - **Group 1 主方法对比**：
   - 2D：`fig1a_2d_main_convergence`（独立收敛）、`fig1b_2d_main_boxplot`（独立箱线图）、`fig1_2d_main_combined`（合并双栏）
-  - 3D：`fig2_3d_main_convergence`（独立收敛，不绘箱线图）
+  - 3D：`fig2_3d_main_convergence`（全预算 1–300 收敛）、`fig2b_3d_main_convergence_nfe100`（前 100 步缩放收敛）、`fig2_3d_main_convergence_dual`（全预算 + 前 100 步双栏合并，不绘箱线图）
 - **Group 2 单组件消融对比**：
   - 2D：`fig3a_2d_ablation_convergence`（独立收敛）、`fig3b_2d_ablation_boxplot`（独立箱线图）、`fig3_2d_ablation_combined`（合并双栏）
-  - 3D：`fig4_3d_ablation_convergence`（独立收敛，不绘箱线图）
+  - 3D：`fig4_3d_ablation_convergence`（全预算 1–300 收敛）、`fig4b_3d_ablation_convergence_nfe100`（前 100 步缩放收敛）、`fig4_3d_ablation_convergence_dual`（全预算 + 前 100 步双栏合并，不绘箱线图）
 - **气动/水动力几何构型**：
   - 2D：`fig5_2d_airfoil_shapes`（Boeing 737B 基准 + Group 1 全部 4 种方法中位数翼型轮廓）
   - 3D：`fig6a_3d_blade_spanwise`（展向弦长/扭角/有效攻角）、`fig6b_3d_blade_station_sections`（Root $r=0.08\,\text{m}$ / Mid-Span $r=0.24\,\text{m}$ / Tip $r=0.40\,\text{m}$ 三站位水翼截面）、`fig6_3d_blade_aero_combined`（2×3 综合构型图）

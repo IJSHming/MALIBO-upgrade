@@ -133,8 +133,9 @@ def _draw_convergence_panel(
     baseline_val: Optional[float] = None,
     baseline_label: Optional[str] = None,
     use_sem: bool = False,
+    max_nfe: int = 300,
 ):
-    x = np.arange(1, 301)
+    x = np.arange(1, max_nfe + 1)
     if baseline_val is not None:
         ax.axhline(
             baseline_val,
@@ -148,20 +149,21 @@ def _draw_convergence_panel(
 
     ax.axvline(15, color="#9CA3AF", ls=":", lw=1.0, alpha=0.75)
     y_lbl = 0.08 if baseline_val is not None else 0.04
-    ax.text(18, y_lbl, r"$n_{\mathrm{init}}=15$", transform=ax.get_xaxis_transform(), fontsize=8.2, color="#666666")
+    x_txt = 16.5 if max_nfe <= 120 else 18
+    ax.text(x_txt, y_lbl, r"$n_{\mathrm{init}}=15$", transform=ax.get_xaxis_transform(), fontsize=8.2, color="#666666")
 
     for m in order:
         rows = results.get(m, [])
         if not rows:
             continue
         st = styles[m]
-        hist = np.array([r["history"][:300] for r in rows], dtype=np.float64)
+        hist = np.array([r["history"][:max_nfe] for r in rows], dtype=np.float64)
         mean_h = np.mean(hist, axis=0)
         band = np.std(hist, axis=0) / np.sqrt(len(rows)) if use_sem else np.std(hist, axis=0)
 
-        final_mean = float(np.mean(hist[:, -1]))
-        final_sd = float(np.std(hist[:, -1]))
-        fmt = f"{final_mean:.1f}±{final_sd:.1f}"
+        end_mean = float(np.mean(hist[:, -1]))
+        end_sd = float(np.std(hist[:, -1]))
+        fmt = f"{end_mean:.1f}±{end_sd:.1f}"
         ax.plot(
             x,
             mean_h,
@@ -180,7 +182,7 @@ def _draw_convergence_panel(
             zorder=st["zorder"] - 2,
         )
 
-    ax.set_xlim(1, 300)
+    ax.set_xlim(1, max_nfe)
     ax.set_xlabel("Function Evaluations (NFE)")
     ax.set_ylabel(ylabel)
     ax.set_title(title)
@@ -328,24 +330,77 @@ def plot_3d_convergence_only(
     order: List[str],
     styles: Dict[str, Dict[str, Any]],
     baseline_power_W: float,
-    title: str,
+    tag_name: str,
     out_prefix: str,
+    out_prefix_zoom: str,
+    out_prefix_dual: str,
 ):
-    """3D 算例仅输出清晰收敛曲线图（不画箱线图）。"""
+    """3D 算例输出全预算 (NFE=1–300)、前 100 步缩放 (NFE=1–100) 及左右双栏合并图（不画箱线图）。"""
+    ylabel = "Best Feasible Rotor Power (W)"
+    b_lbl = f"Bahaj Baseline ({baseline_power_W:.1f} W)"
+
+    # 1. Standalone full NFE = 1..300
     fig, ax = plt.subplots(figsize=(7.4, 4.6))
     _draw_convergence_panel(
         ax,
         results,
         order,
         styles,
-        ylabel="Best Feasible Rotor Power (W)",
-        title=title,
+        ylabel=ylabel,
+        title=f"3D Bahaj (2007) Tidal Turbine {tag_name}: Convergence (Mean ± SEM, 10 Seeds)",
         baseline_val=baseline_power_W,
-        baseline_label=f"Bahaj Baseline ({baseline_power_W:.1f} W)",
+        baseline_label=b_lbl,
         use_sem=True,
+        max_nfe=300,
     )
     plt.tight_layout()
     save_fig(fig, out_prefix)
+
+    # 2. Standalone early-stage zoom NFE = 1..100
+    fig, ax = plt.subplots(figsize=(7.4, 4.6))
+    _draw_convergence_panel(
+        ax,
+        results,
+        order,
+        styles,
+        ylabel=ylabel,
+        title=f"3D Bahaj (2007) {tag_name}: Early Convergence Zoom (NFE 1–100, Mean ± SEM)",
+        baseline_val=baseline_power_W,
+        baseline_label=b_lbl,
+        use_sem=True,
+        max_nfe=100,
+    )
+    plt.tight_layout()
+    save_fig(fig, out_prefix_zoom)
+
+    # 3. Combined 2-panel: (a) Full Budget NFE 1..300 + (b) Early Zoom NFE 1..100
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.4))
+    _draw_convergence_panel(
+        ax1,
+        results,
+        order,
+        styles,
+        ylabel=ylabel,
+        title=f"(a) 3D Bahaj {tag_name}: Full Budget (NFE 1–300)",
+        baseline_val=baseline_power_W,
+        baseline_label=b_lbl,
+        use_sem=True,
+        max_nfe=300,
+    )
+    _draw_convergence_panel(
+        ax2,
+        results,
+        order,
+        styles,
+        ylabel=ylabel,
+        title=f"(b) 3D Bahaj {tag_name}: Early Zoom (NFE 1–100)",
+        baseline_val=baseline_power_W,
+        baseline_label=b_lbl,
+        use_sem=True,
+        max_nfe=100,
+    )
+    plt.tight_layout()
+    save_fig(fig, out_prefix_dual)
 
 
 def plot_2d_airfoil_profiles(d2: Dict[str, Any], out_prefix: str):
@@ -677,8 +732,10 @@ def main():
         order=GROUP1_3D,
         styles=STYLE_MAIN_3D,
         baseline_power_W=base_p_w,
-        title="3D Bahaj (2007) Tidal Turbine Main Comparison: Convergence (Mean ± SEM, 10 Seeds)",
+        tag_name="Main Comparison",
         out_prefix="figures/fig2_3d_main_convergence",
+        out_prefix_zoom="figures/fig2b_3d_main_convergence_nfe100",
+        out_prefix_dual="figures/fig2_3d_main_convergence_dual",
     )
 
     # Group 2: 单组件消融实验（CoLT-MALIBO vs. w/o LLM / w/o Obj-TR / w/o Con-TR）
@@ -696,8 +753,10 @@ def main():
         order=GROUP2_ABL,
         styles=STYLE_ABLATION,
         baseline_power_W=base_p_w,
-        title="3D Bahaj (2007) Tidal Turbine Ablation Study: Convergence (Mean ± SEM, 10 Seeds)",
+        tag_name="Ablation Study",
         out_prefix="figures/fig4_3d_ablation_convergence",
+        out_prefix_zoom="figures/fig4b_3d_ablation_convergence_nfe100",
+        out_prefix_dual="figures/fig4_3d_ablation_convergence_dual",
     )
 
     # 几何与气动构型图（Baseline + Group 1）
