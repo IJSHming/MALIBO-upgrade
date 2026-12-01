@@ -1,6 +1,6 @@
 # 高保真 CFD 验证用水密 STL 几何模型清单（MALIBO-upgrade）
 
-本目录包含论文中所有展示几何形状的 **100% 水密闭合（Watertight, Closed 2-Manifold）** STL 表面实体网格（2D Boeing 737B 翼型 5 个 + 3D Bahaj 2007 潮流能水轮机叶片 5 个，共 10 个），可直接导入 OpenFOAM (`snappyHexMesh`)、ANSYS Fluent Meshing 或 STAR-CCM+ 开展高保真 RANS/URANS 验证。
+本目录包含论文中所有展示几何形状的 **100% 水密闭合（Watertight, Closed 2-Manifold）** STL 表面实体网格（2D Boeing 737B 翼型 5 个 + 3D Perturbed DTU 10 MW 海上参考风力机叶片 5 个，共 10 个），可直接导入 OpenFOAM (`snappyHexMesh`)、ANSYS Fluent Meshing、ADflow 或 EllipSys3D 开展高保真 RANS/URANS 验证。
 
 ---
 
@@ -23,22 +23,22 @@
 
 ---
 
-## 2. 3D Bahaj (2007) 潮流能水轮机叶片算例 STL（与 `figures/fig6_*` 严格一一对应）
+## 2. 3D Perturbed DTU 10 MW 海上参考风力机叶片算例 STL（与 `figures/fig6_*` 严格一一对应）
 
-- **坐标系规范**（严格对齐 Bahaj et al., 2007, *Renewable Energy*, 32(3), 407–426, Table 1）：
-  - **Z 轴**：展向半径 $r \in [0.0800, 0.4000]\,\text{m}$（净水动力升力段展长 $L_b = 0.3200\,\text{m}$，31 截面全余弦加密放样；转子直径 $D = 0.800\,\text{m}$，三叶片 $B = 3$，轮毂半径 $r_{\text{hub}} = 0.0500\,\text{m}$）；
-  - **X 轴**：局部弦向，以 30% 弦长处 $(x/c = 0.30)$ 为变桨扭转中心轴；
-  - **Y 轴**：水翼厚度法向，采用闭口尖尾缘 ($t_{\text{TE}} = 0.0$)。
-- **目标验证工况（抗空化顺桨工况）**：来流海水流速 $V_\infty = 1.73\,\text{m/s}$，转速 $\Omega = 206.50\,\text{rpm}$（叶尖速比 $\lambda = 5.0$），叶根桨距角 $\theta_{\text{hub}} = 25.0^\circ$（叶尖桨距角 $\theta_{\text{tip}} = 10.0^\circ$），轴向推力上限 $T_{\max} = 424.84\,\text{N}$（基准推力 $1.15\times$），海水密度 $\rho = 1025.0\,\text{kg/m}^3$，动力黏度 $\mu = 1.08e-03\,\text{Pa}\cdot\text{s}$。
+- **坐标系规范**（严格对齐 Madsen et al., 2019, *Wind Energy Science*, 4, 163–192 & IEA Wind Task 37）：
+  - **Z 轴**：展向半径 $r \in [22.800, 89.166]\,\text{m}$（FFA-W3 升力主体段展长 $L_b = 66.366\,\text{m}$，31 截面全余弦加密放样；转子直径 $D = 178.332\,\text{m}$，三叶片 $B = 3$，轮毂半径 $r_{\text{hub}} = 2.800\,\text{m}$）；
+  - **X 轴**：局部弦向，以 35% 弦长处 $(x/c = 0.35)$ 为变桨扭转中心轴；
+  - **Y 轴**：翼型厚度法向，采用闭口尖尾缘 ($t_{\text{TE}} = 0.0$)。
+- **目标验证工况（Madsen et al. 2019 Table A1 单点设计工况）**：来流风速 $V_\infty = 8.0\,\text{m/s}$，转速 $\Omega = 6.69\,\text{rpm}$（叶尖速比 $\lambda = 7.81$），集体变桨角 $\theta_{\text{pitch}} = 0.0^\circ$，轴向推力上限 $T_{\max} = 649.1\,\text{kN}$，单叶片叶根挥舞弯矩上限 $M_{\max} = 12109.7\,\text{kN}\cdot\text{m}$，海平面标准空气密度 $\rho = 1.225\,\text{kg/m}^3$，动力黏度 $\mu = 1.784e-05\,\text{Pa}\cdot\text{s}$。
 
-| 文件名 | 几何构型 | 对应随机种子 | 水动力功率 (W) | $C_p$ | 轴向推力 (N) | 水密校验 | 实体体积 ($\text{cm}^3$) | 表面积 ($\text{cm}^2$) |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `blade_bahaj_baseline.stl` | 基准叶片 Bahaj (2007) NACA 63-8xx | `N/A` | 459.46 (基准) | 0.3445 | 369.42 | True | 48.72 (基准) | 236.72 |
-| `blade_turbo_peak.stl` | TuRBO-1（峰值） | `5555` | 519.87 (+13.15%) | 0.3898 | 424.74 | True | 52.29 (+7.33%) | 251.57 |
-| `blade_malibo_peak.stl` | MALIBO 原版（峰值） | `2024` | 477.67 (+3.96%) | 0.3581 | 387.04 | True | 50.38 (+3.41%) | 240.44 |
-| `blade_llm_meta_turbo_peak.stl` | LLM-Meta-TuRBO（峰值） | `42` | 521.53 (+13.51%) | 0.3910 | 423.89 | True | 46.45 (-4.66%) | 238.89 |
-| `blade_colt_malibo_peak.stl` | CoLT-MALIBO（峰值最优） | `42` | 519.86 (+13.15%) | 0.3898 | 424.72 | True | 52.80 (+8.38%) | 255.34 |
+| 文件名 | 几何构型 | 对应随机种子 | 气动功率 (kW) | $C_p$ | 轴向推力 (kN) | 叶根弯矩 ($\text{kN}\cdot\text{m}$) | 水密校验 | 实体体积 ($\text{m}^3$) | 表面积 ($\text{m}^2$) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `blade_dtu10mw_perturbed_baseline.stl` | 基准叶片 Perturbed DTU 10 MW (Madsen 2019) | `N/A` | 2994.4 (基准) | 0.3823 | 519.3 | 10091.4 | True | 173.95 (基准) | 532.2 |
+| `blade_turbo_peak.stl` | TuRBO-1（峰值） | `777` | 3389.2 (+13.18%) | 0.4327 | 635.5 | 12101.0 | True | 157.14 (-9.66%) | 516.6 |
+| `blade_malibo_peak.stl` | MALIBO 原版（峰值） | `42` | 3064.1 (+2.33%) | 0.3912 | 536.1 | 10416.2 | True | 168.88 (-2.91%) | 526.9 |
+| `blade_llm_meta_turbo_peak.stl` | LLM-Meta-TuRBO（峰值） | `1024` | 3411.2 (+13.92%) | 0.4355 | 642.7 | 12103.1 | True | 216.50 (+24.46%) | 595.4 |
+| `blade_colt_malibo_peak.stl` | CoLT-MALIBO（峰值最优） | `3407` | 3412.7 (+13.97%) | 0.4357 | 639.4 | 12097.4 | True | 172.75 (-0.69%) | 545.2 |
 
-### 3D 潮流能水轮机 CFD 网格建议
-- 在海水 $Re_c \approx 1.7 \times 10^5\text{--}2.5 \times 10^5$（中展 $r = 0.24\,\text{m}$ 处 $V_{\text{rel}} \approx 5.5\,\text{m/s},\, c \approx 0.035\,\text{m}$）条件下，为使 SST $k$-$\omega$（建议耦合 $\gamma$-$Re_\theta$ 转捩模型）满足 $y^+ \le 1$，首层棱柱层厚度建议取 $y_1 \approx 3.8 \times 10^{-6}\,\text{m}$ ($3.8\,\mu\text{m}$)，增长率 1.15–1.20，25–35 层；
-- 建议采用 $120^\circ$ 单叶片旋转周期计算域（MRF / Sliding Mesh），将叶片绕 $Z$ 轴在 $0.30c$ 处叠加 $\theta_{\text{tip}} = 10.0^\circ$（即叶根 $25.0^\circ$）安装桨距角后装配于 $r_{\text{hub}} = 0.050\,\text{m}$ 轮毂圆柱面。
+### 3D 海上风力机 CFD 网格建议（对齐 Madsen et al., 2019 Sect. 4.1）
+- 在海平面空气高雷诺数 $Re_c \approx 8 \times 10^6\text{--}1.3 \times 10^7$（中展 $r = 56\,\text{m}$ 处 $V_{\text{rel}} \approx 40\,\text{m/s},\, c \approx 3.7\,\text{m}$）全湍流工况下，建议采用全湍流 SST $k$-$\omega$ 或 Spalart--Allmaras RANS 求解器；
+- 为满足 $y^+ \approx 1$，首层边界层网格高度严格对齐 Madsen et al. (2019) Sect. 4.1 取 $y_1 = 1.0 \times 10^{-6}\,\text{m}$，远场球域半径取 $\approx 20R$ ($\approx 1780\,\text{m}$)，采用 $120^\circ$ 单叶片旋转周期计算域（MRF / 共转非惯性系）并沿 $r < 22.8\,\text{m}$ 光滑过渡至原版 DTU 10 MW 圆形叶根法兰 ($r_{\text{hub}} = 2.80\,\text{m}$)。

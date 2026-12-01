@@ -1,15 +1,16 @@
-"""3D 潮流能水轮机叶片几何参数化与三维放样工具库（Bahaj et al., 2007 南安普顿大学基准）：
+"""3D 海上风力机叶片几何参数化与三维放样工具库（Perturbed DTU 10 MW RWT / IEA Wind Task 37 基准）：
 
-严格对齐 Bahaj, Molland, Chaplin & Batten (2007, Renewable Energy, 32(3), 407-426, Table 1):
-- 转子半径 R = 0.400 m (直径 D = 0.800 m), 叶片数 B = 3 (水平轴海洋潮流能水轮机);
-- 轮毂中心半径 r_hub = 0.050 m (0.125R), 水动力升力主体 r in [0.080 m (0.20R), 0.400 m (1.00R)], 净展长 L_b = 0.320 m;
-- 基准海水物性: 密度 rho = 1025.0 kg/m^3, 动力黏度 mu = 1.08e-3 Pa*s;
-- 基准测试工况 (Bahaj 2007 实验 25° 桨距曲线抗空化中速比点):
-  来流流速 V_inf = 1.73 m/s, 轮毂安装角 theta_hub = 25.0 deg (对应叶尖变桨角 pitch_tip = 10.0 deg),
-  转速 = 206.5 rpm (omega = 21.625 rad/s, TSR = 5.00), 推力约束上限 T <= 1.15 * T_baseline;
-- 展向采用 31 截面全余弦加密离散节点 (Full-Cosine Clustering, 根/尖双端加密);
-- 3 个核心水翼控制站位严格布设于升力段头/中/尾 (Root/Mid/Tip, 索引 [0, 15, 30], r = [0.080, 0.240, 0.400] m,
-  对应 NACA 63-824 / 63-817 / 63-812), 经保单调三次 PCHIP 样条沿展向 C1 光滑过渡;
+严格对齐 Madsen, Zahle, Sørensen & Martins (2019, Wind Energy Science, 4, 163–192) 与 Bak et al. (2013):
+- 转子半径 R = 89.166 m (直径 D = 178.332 m), 叶片数 B = 3 (三叶片上风向海上参考风力机);
+- 轮毂中心半径 r_hub = 2.800 m (0.0314R), FFA-W3 气动升力主体段 r in [22.800 m (0.2557R), 89.166 m (1.0000R)],
+  净升力展长 L_b = 66.366 m (对应叶片站位 y = r - r_hub in [20.000, 86.366] m);
+- 基准空气物性 (Madsen et al. 2019 Table A1): 密度 rho = 1.225 kg/m^3, 动力黏度 mu = 1.784e-5 Pa*s;
+- 基准单点优化工况 (Madsen et al. 2019 Sect. 5.1 & Table A1):
+  来流风速 V_inf = 8.0 m/s, 转速 = 6.69 rpm (omega = 0.70058 rad/s, TSR = 7.808), 变桨角 pitch = 0.0 deg;
+  载荷约束 (对齐 Madsen et al. 2019 Eq. 8 双载荷约束): 推力 T <= 1.25 * T_init, 叶根挥舞弯矩 M_bend <= 1.20 * M_bend_init;
+- 展向采用 31 截面全余弦加密离散节点 (Full-Cosine Clustering, 根/尖双端加密), 变桨/放样参考轴 0.35c;
+- 3 个核心翼型控制站位布设于升力段头/中/尾 (Root/Mid/Tip, 索引 [0, 15, 30], r = [22.800, 55.983, 89.166] m,
+  对应官方 FFA-W3-360 / FFA-W3-270blend / FFA-W3-241), 经保单调三次 PCHIP 样条沿展向 C1 光滑过渡;
 - 主设计空间: BSplineBladeModel (D=63: 3 * 17 维闭口尾缘 CST + 6 维弦长 B 样条增量 + 6 维扭角 B 样条增量)。
 """
 
@@ -20,41 +21,40 @@ import numpy as np
 from scipy.interpolate import PchipInterpolator
 
 
-# Bahaj et al. (2007) 0.8 m 潮流能水轮机官方几何与海水物性常数
-ROTOR_RADIUS: float = 0.400           # 转子外半径 R (m), 直径 D = 0.800 m
-HUB_FLANGE_RADIUS: float = 0.050      # 轮毂外半径 (m)
-HUB_RADIUS: float = 0.050             # 轮毂损耗等效根半径 r_hub (m, 12.5% R)
-BLADE_ROOT_RADIUS: float = 0.080      # 水动力升力段起始半径 r_root (m, 20.0% R)
-BLADE_LENGTH: float = 0.320           # 水动力升力段净展长 L_b = R - r_root (m)
-HUB_HEIGHT: float = 1.0               # 水槽中心深度参考 (均匀入流)
+# Perturbed DTU 10 MW RWT (Madsen et al. 2019 / IEA Wind Task 37) 官方几何与空气物性常数
+ROTOR_RADIUS: float = 89.166          # 转子外半径 R (m), 直径 D = 178.332 m
+HUB_FLANGE_RADIUS: float = 2.800      # 轮毂外半径 (m)
+HUB_RADIUS: float = 2.800             # 轮毂半径 r_hub (m, 3.14% R)
+BLADE_ROOT_RADIUS: float = 22.800     # FFA-W3 气动升力段起始半径 r_root (m, y=20.0 m, 25.57% R)
+BLADE_LENGTH: float = ROTOR_RADIUS - BLADE_ROOT_RADIUS  # 66.366 m
+HUB_HEIGHT: float = 119.0             # DTU 10 MW 轮毂高度 (m, 均匀入流)
 NUM_BLADES: int = 3                   # 叶片数 B = 3
-PITCH_AXIS_FRAC: float = 0.30         # 俯仰/扭转/放样中心轴位置 (0.30c)
+PITCH_AXIS_FRAC: float = 0.35         # 变桨/扭转/放样中心轴位置 (0.35c, Madsen et al. 2019 Sect. 5.2)
 
-# 海水标准物性 (15 degC 海洋水体)
-SEAWATER_DENSITY: float = 1025.0      # kg/m^3
-SEAWATER_VISCOSITY: float = 1.08e-3   # Pa*s
+# 标准海平面空气物性 (15 degC, Madsen et al. 2019 Table A1)
+AIR_DENSITY: float = 1.225            # kg/m^3
+AIR_VISCOSITY: float = 1.784e-5       # Pa*s
 
-# 基准测试工况 (Bahaj et al. 2007 Fig. 12-13: hub_pitch=25.0 deg -> tip_pitch=10.0 deg, V=1.73 m/s, TSR=5.0)
-BASELINE_FLOW_SPEED: float = 1.73     # m/s
-BASELINE_WIND_SPEED: float = BASELINE_FLOW_SPEED  # 兼容别名
-BASELINE_TSR: float = 5.0
-BASELINE_OMEGA: float = BASELINE_TSR * BASELINE_FLOW_SPEED / ROTOR_RADIUS  # 21.625 rad/s
-BASELINE_RPM: float = BASELINE_OMEGA * 30.0 / np.pi                        # 206.503 rpm
-BASELINE_HUB_PITCH_DEG: float = 25.0  # deg (Table 1 root twist = 15.0 deg + tip pitch = 10.0 deg)
-BASELINE_PITCH_DEG: float = 10.0      # deg (加在 Table 1 扭角分布 [15.0..0.0] 之上的叶尖集体变桨角)
+# 基准测试工况 (Madsen et al. 2019 Sect. 5.1 & Table A1 单点设计工况)
+BASELINE_WIND_SPEED: float = 8.0      # m/s
+BASELINE_FLOW_SPEED: float = BASELINE_WIND_SPEED  # 兼容别名
+BASELINE_RPM: float = 6.69            # rpm
+BASELINE_OMEGA: float = BASELINE_RPM * np.pi / 30.0                         # 0.700575 rad/s
+BASELINE_TSR: float = BASELINE_OMEGA * ROTOR_RADIUS / BASELINE_WIND_SPEED   # 7.8084
+BASELINE_PITCH_DEG: float = 0.0       # deg (零桨距)
 
-# 3 个核心水翼控制站位与 31 全余弦节点
+# 3 个核心翼型控制站位与 31 全余弦节点
 NUM_STATIONS: int = 3
 DIM: int = 60
 BEM_NUM_SECTIONS: int = 31
 
-_data_dir = Path(__file__).parent.parent.parent / "data" / "baseline_bahaj_tidal"
+_data_dir = Path(__file__).parent.parent.parent / "data" / "baseline_dtu10mw_perturbed"
 _npz_path = _data_dir / "baseline_31_sections.npz"
 
 if not _npz_path.exists():
     raise FileNotFoundError(
-        f"Missing Bahaj (2007) tidal turbine baseline dataset: {_npz_path}. "
-        "Run data/baseline_bahaj_tidal/build_baseline.py first."
+        f"Missing Perturbed DTU 10 MW baseline dataset: {_npz_path}. "
+        "Run data/baseline_dtu10mw_perturbed/build_baseline.py first."
     )
 
 _precomputed = np.load(_npz_path)
@@ -73,7 +73,7 @@ _bnds[1:-1] = 0.5 * (BEM_RADII[:-1] + BEM_RADII[1:])
 _bnds[-1] = BEM_RADII[-1]
 BEM_DR: np.ndarray = np.diff(_bnds)
 
-# 3 个核心控制站位索引: r = [0.080 (0.20R), 0.240 (0.60R), 0.400 (1.00R)] m
+# 3 个核心控制站位索引: r = [22.800 (0.256R), 55.983 (0.628R), 89.166 (1.000R)] m
 STATION_INDICES: np.ndarray = np.array([0, 15, 30], dtype=np.int64)
 STATION_RADII: np.ndarray = BEM_RADII[STATION_INDICES]
 STATION_RADIANS_FRAC: np.ndarray = STATION_RADII / ROTOR_RADIUS
@@ -140,23 +140,23 @@ def get_blade_bounds(x0: Optional[np.ndarray] = None) -> Tuple[np.ndarray, np.nd
     lb = np.zeros(DIM, dtype=np.float64)
     ub = np.zeros(DIM, dtype=np.float64)
     chord_bounds = [
-        (0.032, 0.068),  # Root (baseline 0.0500 m)
-        (0.022, 0.052),  # Mid  (baseline 0.0350 m)
-        (0.012, 0.034),  # Tip  (baseline 0.0200 m)
+        (3.80, 8.20),   # Root (baseline 5.705 m)
+        (2.40, 5.20),   # Mid  (baseline 3.723 m)
+        (0.30, 1.20),   # Tip  (baseline 0.525 m)
     ]
     twist_bounds = [
-        (3.0, 25.0),     # Root (baseline 15.0 deg)
-        (-7.0, 12.0),    # Mid  (baseline  2.4 deg)
-        (-8.0, 8.0),     # Tip  (baseline  0.0 deg)
+        (4.0, 18.0),    # Root (baseline 12.73 deg)
+        (-2.0, 11.0),   # Mid  (baseline  5.37 deg)
+        (-6.0, 6.0),    # Tip  (baseline  0.00 deg)
     ]
     for k in range(NUM_STATIONS):
         idx = k * 20
         base_sec = x0[idx : idx + 18]
         for j in range(16):
-            delta = max(0.30 * abs(float(base_sec[j])), 0.14)
+            delta = max(0.35 * abs(float(base_sec[j])), 0.16)
             lb[idx + j] = float(base_sec[j]) - delta
             ub[idx + j] = float(base_sec[j]) + delta
-        le_delta = max(0.30 * abs(float(base_sec[16])), 0.10)
+        le_delta = max(0.35 * abs(float(base_sec[16])), 0.12)
         lb[idx + 16] = float(base_sec[16]) - le_delta
         ub[idx + 16] = float(base_sec[16]) + le_delta
         lb[idx + 17] = 0.0

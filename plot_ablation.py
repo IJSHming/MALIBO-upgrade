@@ -2,7 +2,7 @@
 
 基准算例：
 - 2D 强约束翼型算例：Boeing 737 中展翼型 (B737B), Re = 5.5e6, AoA = 2.0 deg, D = 18, NFE = 300, 10 seeds；
-- 3D 潮流能水轮机叶片算例：Bahaj et al. (2007) 0.8 m 三叶片海洋潮流能水轮机 (V = 1.73 m/s, TSR = 5.0, hub_pitch = 25.0 deg), D = 63, NFE = 300, 10 seeds。
+- 3D 海上风力机叶片算例：Perturbed DTU 10 MW RWT (IEA Wind Task 37 / Madsen et al., 2019, V = 8.0 m/s, 6.69 rpm / TSR = 7.81, pitch = 0.0 deg), D = 63, NFE = 300, 10 seeds。
 
 严格遵循以下作图与分组规范：
 1. 纯颜色区分 + 全实线（`ls="-"`），不使用虚线/点划线等线型材质，画面清晰整洁；
@@ -10,8 +10,8 @@
    - Group 1（主方法对比）：`TuRBO-1`、`MALIBO (Orig.)`、`LLM-Meta-TuRBO`、`CoLT-MALIBO`（完整升级版）；
    - Group 2（组件消融实验）：`CoLT-MALIBO`（完整版）、`w/o LLM`、`w/o Obj-TR`、`w/o Con-TR`；
 3. 2D 算例同时输出【独立收敛曲线】、【独立箱线图】与【合并双栏图】；
-   3D 算例不绘制箱线图，仅输出清晰的高分辨率收敛曲线图；
-4. 3D 算例输出展向气动分布图、三控制站位（Root r=0.08m / Mid-Span r=0.24m / Tip r=0.40m）水翼截面图及 2×3 综合构型图；
+   3D 算例不绘制箱线图，仅输出清晰的高分辨率收敛曲线图（全预算 + NFE 1–100 放大）；
+4. 3D 算例输出展向气动分布图、三控制站位（Root r=22.80 m / Mid-Span r=55.98 m / Tip r=89.17 m）翼型截面图及 2×3 综合构型图；
 5. 自动生成详尽的中文统计显著性汇总报告 `results/ablation_summary_report.md`。
 """
 
@@ -329,15 +329,15 @@ def plot_3d_convergence_only(
     results: Dict[str, List[Dict[str, Any]]],
     order: List[str],
     styles: Dict[str, Dict[str, Any]],
-    baseline_power_W: float,
+    baseline_power_kW: float,
     tag_name: str,
     out_prefix: str,
     out_prefix_zoom: str,
     out_prefix_dual: str,
 ):
     """3D 算例输出全预算 (NFE=1–300)、前 100 步缩放 (NFE=1–100) 及左右双栏合并图（不画箱线图）。"""
-    ylabel = "Best Feasible Rotor Power (W)"
-    b_lbl = f"Bahaj Baseline ({baseline_power_W:.1f} W)"
+    ylabel = "Best Feasible Rotor Power (kW)"
+    b_lbl = f"Perturbed DTU 10 MW Base ({baseline_power_kW:.1f} kW)"
 
     # 1. Standalone full NFE = 1..300
     fig, ax = plt.subplots(figsize=(7.4, 4.6))
@@ -347,8 +347,8 @@ def plot_3d_convergence_only(
         order,
         styles,
         ylabel=ylabel,
-        title=f"3D Bahaj (2007) Tidal Turbine {tag_name}: Convergence (Mean ± SEM, 10 Seeds)",
-        baseline_val=baseline_power_W,
+        title=f"3D Perturbed DTU 10 MW {tag_name}: Convergence (Mean ± SEM, 10 Seeds)",
+        baseline_val=baseline_power_kW,
         baseline_label=b_lbl,
         use_sem=True,
         max_nfe=300,
@@ -364,8 +364,8 @@ def plot_3d_convergence_only(
         order,
         styles,
         ylabel=ylabel,
-        title=f"3D Bahaj (2007) {tag_name}: Early Convergence Zoom (NFE 1–100, Mean ± SEM)",
-        baseline_val=baseline_power_W,
+        title=f"3D Perturbed DTU 10 MW {tag_name}: Early Convergence Zoom (NFE 1–100, Mean ± SEM)",
+        baseline_val=baseline_power_kW,
         baseline_label=b_lbl,
         use_sem=True,
         max_nfe=100,
@@ -381,8 +381,8 @@ def plot_3d_convergence_only(
         order,
         styles,
         ylabel=ylabel,
-        title=f"(a) 3D Bahaj {tag_name}: Full Budget (NFE 1–300)",
-        baseline_val=baseline_power_W,
+        title=f"(a) 3D DTU 10 MW {tag_name}: Full Budget (NFE 1–300)",
+        baseline_val=baseline_power_kW,
         baseline_label=b_lbl,
         use_sem=True,
         max_nfe=300,
@@ -393,8 +393,8 @@ def plot_3d_convergence_only(
         order,
         styles,
         ylabel=ylabel,
-        title=f"(b) 3D Bahaj {tag_name}: Early Zoom (NFE 1–100)",
-        baseline_val=baseline_power_W,
+        title=f"(b) 3D DTU 10 MW {tag_name}: Early Zoom (NFE 1–100)",
+        baseline_val=baseline_power_kW,
         baseline_label=b_lbl,
         use_sem=True,
         max_nfe=100,
@@ -456,9 +456,9 @@ def _draw_3d_spanwise_axes(axes: np.ndarray, d3: Dict[str, Any]):
     base_det = d3["metadata"].get("baseline_detailed", {})
     r_base = np.array(base_det.get("span_radii", [])) / ROTOR_RADIUS
     if len(r_base) > 0:
-        axes[0].plot(r_base, np.array(base_det["span_chord"]) * 1000.0, color="#9CA3AF", ls="-", lw=1.7, zorder=2, label="Baseline (Bahaj 2007)")
-        axes[1].plot(r_base, base_det["span_twist_deg"], color="#9CA3AF", ls="-", lw=1.7, zorder=2, label="Baseline (Bahaj 2007)")
-        axes[2].plot(r_base, base_det["span_alpha_deg"], color="#9CA3AF", ls="-", lw=1.7, zorder=2, label="Baseline (Bahaj 2007)")
+        axes[0].plot(r_base, np.array(base_det["span_chord"]), color="#9CA3AF", ls="-", lw=1.7, zorder=2, label="Baseline (Perturbed DTU 10 MW)")
+        axes[1].plot(r_base, base_det["span_twist_deg"], color="#9CA3AF", ls="-", lw=1.7, zorder=2, label="Baseline (Perturbed DTU 10 MW)")
+        axes[2].plot(r_base, base_det["span_alpha_deg"], color="#9CA3AF", ls="-", lw=1.7, zorder=2, label="Baseline (Perturbed DTU 10 MW)")
 
     for m in GROUP1_3D:
         rows = d3["results"].get(m, [])
@@ -468,17 +468,17 @@ def _draw_3d_spanwise_axes(axes: np.ndarray, d3: Dict[str, Any]):
         det = best_row["detailed"]
         r_frac = np.array(det["span_radii"]) / ROTOR_RADIUS
         st = STYLE_MAIN_3D[m]
-        axes[0].plot(r_frac, np.array(det["span_chord"]) * 1000.0, color=st["color"], ls="-", lw=st["lw"], zorder=st["zorder"], label=st["label"])
+        axes[0].plot(r_frac, np.array(det["span_chord"]), color=st["color"], ls="-", lw=st["lw"], zorder=st["zorder"], label=st["label"])
         axes[1].plot(r_frac, det["span_twist_deg"], color=st["color"], ls="-", lw=st["lw"], zorder=st["zorder"], label=st["label"])
         axes[2].plot(r_frac, det["span_alpha_deg"], color=st["color"], ls="-", lw=st["lw"], zorder=st["zorder"], label=st["label"])
 
     axes[0].set_title("(a) Spanwise Chord $c(r/R)$")
-    axes[0].set_ylabel("Chord $c$ (mm)")
+    axes[0].set_ylabel("Chord $c$ (m)")
     axes[1].set_title("(b) Spanwise Twist $\\beta(r/R)$")
     axes[1].set_ylabel("Twist $\\beta$ (deg)")
     axes[2].set_title("(c) Effective AoA $\\alpha(r/R)$")
     axes[2].set_ylabel("Effective AoA $\\alpha$ (deg)")
-    axes[2].axhspan(3.0, 6.5, color="#00A651", alpha=0.09)
+    axes[2].axhspan(4.0, 9.0, color="#00A651", alpha=0.09)
     for ax in axes:
         ax.set_xlabel("Spanwise Fraction ($r/R$)")
 
@@ -487,7 +487,7 @@ def _draw_3d_station_axes(axes: np.ndarray, d3: Dict[str, Any], panel_tags: List
     model_bs = BSplineBladeModel()
     x0 = model_bs.get_x0()
 
-    blade_items = [("Baseline", "Baseline (Bahaj 2007)", "#9CA3AF", 1.7, 2, x0)]
+    blade_items = [("Baseline", "Baseline (Perturbed DTU 10 MW)", "#9CA3AF", 1.7, 2, x0)]
     for m in GROUP1_3D:
         rows = d3["results"].get(m, [])
         if not rows:
@@ -516,11 +516,11 @@ def _draw_3d_station_axes(axes: np.ndarray, d3: Dict[str, Any], panel_tags: List
             ax.plot(x_c, yu, color=col, ls="-", lw=lw, zorder=zord, label=lbl if k == 0 else None)
             ax.plot(x_c, yl, color=col, ls="-", lw=lw, zorder=zord)
 
-        ax.set_title(f"{panel_tags[k]} Station {k+1}: {stage_names[k]} ($r = {STATION_RADII[k]:.2f}$ m)")
+        ax.set_title(f"{panel_tags[k]} Station {k+1}: {stage_names[k]} ($r = {STATION_RADII[k]:.1f}$ m)")
         ax.set_xlabel("$x/c$")
         ax.set_ylabel("$y/c$")
         ax.set_xlim(-0.02, 1.02)
-        ax.set_ylim(-0.19, 0.23)
+        ax.set_ylim(-0.23, 0.27)
         ax.set_aspect("equal", adjustable="box")
 
 
@@ -556,20 +556,20 @@ def build_report(d2: Dict[str, Any], d3: Dict[str, Any], out_path: str):
     cond2 = d2["condition"]
     meta3 = d3["metadata"]
     base_ld = float(cond2["baseline_ld"])
-    base_p = float(meta3["baseline_power_W"])
+    base_p = float(meta3["baseline_power_kW"])
 
     # Clean round NFE-to-target thresholds calibrated to actual performance scales
     colt2_mean = float(np.mean([r["best_score"] for r in d2["results"]["CoLT-MALIBO"]]))
     thr2_a = int(round(0.75 * colt2_mean / 10.0) * 10)
     thr2_b = int(round(0.90 * colt2_mean / 10.0) * 10)
 
-    thr3_a = int(round((base_p * 1.10) / 5.0) * 5)   # 505 W (+10%)
-    thr3_b = int(round((base_p * 1.12) / 5.0) * 5)   # 515 W (+12%)
+    thr3_a = int(round((base_p * 1.10) / 10.0) * 10)   # ~3300 kW (+10%)
+    thr3_b = int(round((base_p * 1.125) / 10.0) * 10)  # ~3370 kW (+12.5%)
 
     lines: List[str] = []
     lines.append("# CoLT-MALIBO 主实验对比与单组件消融完整统计报告\n")
     lines.append("> **方法全称**：**CoLT-MALIBO**（**Co**nstrained **L**LM-guided **T**rust-region **MALIBO**）。")
-    lines.append("> 本文档在两个全新独立零泄漏工程基准（2D Boeing 737B 翼型 + 3D Bahaj 2007 潮流能水轮机）上，全部 7 种方法从零同环境独立运行 10 组随机种子（严格 `n_init = 15` 比特级对齐），按学术惯例划分为 **Group 1（主方法对比）** 与 **Group 2（单组件消融实验）**。\n")
+    lines.append("> 本文档在两个全新独立零泄漏工程基准（2D Boeing 737B 翼型 + 3D Perturbed DTU 10 MW 海上参考风力机）上，全部 7 种方法从零同环境独立运行 10 组随机种子（严格 `n_init = 15` 比特级对齐），按学术惯例划分为 **Group 1（主方法对比）** 与 **Group 2（单组件消融实验）**。\n")
 
     lines.append("## 1. 实验分组与组件配置矩阵\n")
     lines.append("| 实验分组 | 方法名称 | 代理模型 | Obj-TR（仿 TuRBO 目标信任域） | Con-TR（仿 SCBO 约束代理） | LLM 物理偏移注入 | 元训练协议 |")
@@ -636,10 +636,12 @@ def build_report(d2: Dict[str, Any], d3: Dict[str, Any], out_path: str):
     # ---------------- 3D ----------------
     all_3d = GROUP1_3D + ["w/o LLM", "w/o Obj-TR", "w/o Con-TR"]
     lines.append(
-        f"\n## 3. 3D Bahaj (2007) 潮流能水轮机叶片基准（V={meta3['flow_speed']:.2f} m/s，TSR={meta3['tsr']:.1f}，"
-        f"hub_pitch={meta3['hub_pitch_deg']:.1f}°，D=63，NFE=300，基准功率={base_p:.2f} W / Cp={meta3['baseline_Cp']:.4f}，10 种子）\n"
+        f"\n## 3. 3D Perturbed DTU 10 MW 海上参考风力机叶片基准（Madsen et al., 2019，V={meta3['wind_speed']:.1f} m/s，"
+        f"{meta3['rpm']:.2f} rpm / TSR={meta3['tsr']:.2f}，pitch={meta3['pitch_angle_deg']:.1f}°，D=63，NFE=300，"
+        f"基准功率={base_p:.1f} kW / Cp={meta3['baseline_Cp']:.4f}，T≤{meta3['max_allowable_thrust_kN']:.1f} kN，"
+        f"M≤{meta3['max_allowable_moment_kNm']:.1f} kNm，10 种子）\n"
     )
-    lines.append(f"| 分组 | 方法 | Step-15 (W) | 最终功率均值 ± 标准差 (W) | 中位数 [最小, 最大] | 较基准提升 | 均值 Cp | 达 {thr3_a}W 步数 | 达 {thr3_b}W 步数 | 在线可行率 | LLM 调用 | 单种子耗时 |")
+    lines.append(f"| 分组 | 方法 | Step-15 (kW) | 最终功率均值 ± 标准差 (kW) | 中位数 [最小, 最大] | 较基准提升 | 均值 Cp | 达 {thr3_a}kW 步数 | 达 {thr3_b}kW 步数 | 在线可行率 | LLM 调用 | 单种子耗时 |")
     lines.append("| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
     for m in all_3d:
         rows = d3["results"][m]
@@ -656,14 +658,14 @@ def build_report(d2: Dict[str, Any], d3: Dict[str, Any], out_path: str):
         grp = "主对比" if m in GROUP1_3D else "消融"
         disp = "TuRBO-1" if m == "TuRBO" else ("MALIBO (Orig.)" if m == "MALIBO" else m)
         lines.append(
-            f"| {grp} | **{disp}** | {np.mean(s15):.2f}±{np.std(s15):.2f} | **{np.mean(sc):.2f} ± {np.std(sc):.2f}** | "
-            f"{np.median(sc):.2f} [{np.min(sc):.1f}, {np.max(sc):.1f}] | **{gain:+.2f}%** | {np.mean(cps):.4f} | "
+            f"| {grp} | **{disp}** | {np.mean(s15):.1f}±{np.std(s15):.1f} | **{np.mean(sc):.1f} ± {np.std(sc):.1f}** | "
+            f"{np.median(sc):.1f} [{np.min(sc):.1f}, {np.max(sc):.1f}] | **{gain:+.2f}%** | {np.mean(cps):.4f} | "
             f"{first_nfe_reaching(mh, thr3_a)} | {first_nfe_reaching(mh, thr3_b)} | "
             f"{pfr_s} | {c_str} | {np.mean(tm):.1f}s |"
         )
 
     lines.append("\n### 3D 配对显著性统计检验（10 组配对随机种子）\n")
-    lines.append("| 组别 | 对比组 | 功率均值差 Δ (W) | 相对变化 | 胜率 | 配对 t 值 | p (t 检验) | p (Wilcoxon) | 效应量 Cohen's d |")
+    lines.append("| 组别 | 对比组 | 功率均值差 Δ (kW) | 相对变化 | 胜率 | 配对 t 值 | p (t 检验) | p (Wilcoxon) | 效应量 Cohen's d |")
     lines.append("| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
     pairs_3d = [
         ("主对比", "CoLT-MALIBO", "MALIBO"),
@@ -688,7 +690,7 @@ def build_report(d2: Dict[str, Any], d3: Dict[str, Any], out_path: str):
     lines.append("\n## 4. 全程样本效率对比（关键 NFE 节点 10 种子均值）\n")
     for title_c, res_c, ord_c, fmt_c in [
         ("### 2D B737B 翼型（L/D）", d2["results"], all_2d, "{:.2f}"),
-        ("### 3D Bahaj (2007) 潮流能水轮机叶片（功率 W）", d3["results"], all_3d, "{:.2f}"),
+        ("### 3D Perturbed DTU 10 MW 海上风力机叶片（功率 kW）", d3["results"], all_3d, "{:.1f}"),
     ]:
         lines.append(title_c + "\n")
         lines.append("| 方法 | NFE=25 | NFE=50 | NFE=100 | NFE=150 | NFE=200 | NFE=300 | 在线可行率 (Post-Init) |")
@@ -715,7 +717,7 @@ def main():
     with open("results/ablation_3d_results.json", "r", encoding="utf-8") as f:
         d3 = json.load(f)
 
-    base_p_w = float(d3["metadata"]["baseline_power_W"])
+    base_p_kw = float(d3["metadata"]["baseline_power_kW"])
 
     # Group 1: 主方法对比（3 基线 vs. CoLT-MALIBO）
     plot_2d_group(
@@ -731,7 +733,7 @@ def main():
         results=d3["results"],
         order=GROUP1_3D,
         styles=STYLE_MAIN_3D,
-        baseline_power_W=base_p_w,
+        baseline_power_kW=base_p_kw,
         tag_name="Main Comparison",
         out_prefix="figures/fig2_3d_main_convergence",
         out_prefix_zoom="figures/fig2b_3d_main_convergence_nfe100",
@@ -752,7 +754,7 @@ def main():
         results=d3["results"],
         order=GROUP2_ABL,
         styles=STYLE_ABLATION,
-        baseline_power_W=base_p_w,
+        baseline_power_kW=base_p_kw,
         tag_name="Ablation Study",
         out_prefix="figures/fig4_3d_ablation_convergence",
         out_prefix_zoom="figures/fig4b_3d_ablation_convergence_nfe100",

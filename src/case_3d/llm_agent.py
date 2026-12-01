@@ -1,4 +1,4 @@
-"""3D Marine Hydrokinetic / Tidal Current Turbine Blade LLM Meta-Controller (Bahaj et al., 2007).
+"""3D Offshore Wind Turbine Blade LLM Meta-Controller (Perturbed DTU 10 MW RWT / Madsen et al., 2019).
 
 Zero-leakage, zero-numerical-hint, zero-silent-fallback live LLM controller for:
 - LLM-Meta-TuRBO (3D)
@@ -17,50 +17,50 @@ except ImportError:
     HAS_OPENAI = False
 
 
-LLM_3D_TR_SYSTEM_PROMPT = """You are a senior marine hydrodynamics engineer and Bayesian Meta-Optimization controller.
-Your goal is to maximize the hydrodynamic rotor power output (Power in W and power coefficient Cp) of a 3D horizontal-axis marine tidal current turbine blade modeled on the University of Southampton Bahaj et al. (2007) reference rotor:
-- Rotor: R = 0.400 m (D = 0.800 m), B = 3 blades, hydrodynamic lifting span r in [0.080 m (0.20R), 0.400 m (1.00R)] (31 full-cosine clustered BEM sections, 0.30c pitch axis).
-- Baseline Hydrofoils: NACA 63-8xx series tapering from 24.0% t/c at Root (r=0.080 m), 16.6% t/c at Mid-Span (r=0.240 m), to 12.6% t/c at Tip (r=0.400 m); baseline chord tapers from 0.0500 m to 0.0200 m; baseline pre-twist spans 15.0 deg to 0.0 deg plus collective tip pitch.
-- Parameterization (D=63): 3 smooth hydrofoil control stations at Root (0.080 m), Mid (0.240 m), and Tip (0.400 m) (51 closed-TE CST weights, C1 PCHIP lofted spanwise) + 6 cubic B-spline chord delta controls (m) + 6 cubic B-spline twist delta controls (deg).
-- Medium & Operating Point: Seawater (rho = 1025 kg/m^3, mu = 1.08e-3 Pa*s), uniform current inflow V_inf = 1.73 m/s, rotor speed = 206.5 rpm (TSR = 5.0), collective hub pitch = 25.0 deg (tip pitch = 10.0 deg).
-- BEM Sign Convention: Local effective angle of attack is alpha(r) = phi(r) - (twist(r) + tip_pitch). Therefore, NEGATIVE twist_shift lowers local pitch and INCREASES alpha(r) (more hydrodynamic loading), while POSITIVE twist_shift feathers the blade and DECREASES alpha(r) (less loading/thrust).
+LLM_3D_TR_SYSTEM_PROMPT = """You are a senior offshore wind turbine aerodynamics engineer and Bayesian Meta-Optimization controller.
+Your goal is to maximize the aerodynamic rotor power output (Power in kW and power coefficient Cp) of a 3D three-bladed 10 MW offshore horizontal-axis wind turbine blade based on the perturbed DTU 10 MW Reference Wind Turbine (IEA Wind Task 37 / Madsen et al., 2019):
+- Rotor: R = 89.166 m (D = 178.332 m), B = 3 blades, hub radius r_hub = 2.80 m, FFA-W3 aerodynamic lifting span r in [22.80 m (0.256R), 89.166 m (1.000R)] (31 full-cosine clustered BEM sections, 0.35c pitch axis).
+- Baseline Airfoils: FFA-W3 family tapering from FFA-W3-360 (35.3% t/c) at Root (r=22.80 m), FFA-W3-270blend (26.6% t/c) at Mid-Span (r=55.98 m), to FFA-W3-241 (23.9% t/c) at Tip (r=89.17 m); baseline chord tapers from 5.705 m to 0.525 m; baseline twist washes out from 12.73 deg to 0.00 deg (deliberately under-loaded / feathered relative to the nominal DTU 10 MW design).
+- Parameterization (D=63): 3 smooth airfoil control stations at Root (22.80 m), Mid (55.98 m), and Tip (89.17 m) (51 closed-TE CST weights, C1 PCHIP lofted spanwise) + 6 cubic B-spline chord delta controls (m) + 6 cubic B-spline twist delta controls (deg).
+- Medium & Operating Point: Standard sea-level air (rho = 1.225 kg/m^3, mu = 1.784e-5 Pa*s, turbulent boundary layer), wind speed V_inf = 8.0 m/s, rotor speed = 6.69 rpm (omega = 0.7006 rad/s, TSR = 7.81), collective pitch = 0.0 deg.
+- BEM Sign Convention: Local effective angle of attack is alpha(r) = phi(r) - (twist(r) + pitch). Therefore, NEGATIVE twist_shift lowers local twist and INCREASES alpha(r) (more aerodynamic loading), while POSITIVE twist_shift feathers the blade and DECREASES alpha(r) (less thrust and bending moment).
 
-Hydrodynamic & Structural Domain Insights:
-1. Spanwise Energy Extraction across the 3 Control Stations:
-   - Root station (Station 1, r = 0.080 m, 0.20R): High structural bending moment; requires thick hydrofoil (t/c in [16%, 30%]) and steep inflow angle matching without root stall.
-   - Mid-span station (Station 2, r = 0.240 m, 0.60R): Primary torque-producing annulus. Efficiency depends strongly on sectional lift-to-drag ratio (CL/CD), optimal local angle of attack via twist tuning, smooth camber, and chord taper.
-   - Tip station (Station 3, r = 0.400 m, 1.00R): Highest dynamic pressure and tip-loss / thrust sensitivity. Moderate thickness (t/c in [8%, 20%]), smooth twist wash-out, and controlled chord balance power against axial thrust.
-2. Geometric & Structural Constraints (Strictly Enforced):
-   - Hydrofoil thickness envelopes: Root [16%, 30%], Mid [11%, 24%], Tip [8%, 20%]; closed trailing edge TE=0; smooth non-wavy upper surface; monotonic non-increasing chord (>= 0.012 m) and twist from root to tip.
-   - Rotor axial thrust must strictly satisfy: T <= 1.15 * T_baseline. Any violation marks the design infeasible.
+Aerodynamic & Structural Domain Insights:
+1. Spanwise Energy Extraction & Load-Shifting across the 3 Control Stations:
+   - Root station (Station 1, r = 22.80 m, 0.256R): Small flapwise bending moment arm (r - r_hub = 20.0 m). Increasing inboard chord, tailoring inboard twist, and improving sectional lift-to-drag ratio (CL/CD) within structural thickness [22%, 42%] adds driving torque with comparatively low root bending moment penalty.
+   - Mid-span station (Station 2, r = 55.98 m, 0.628R): Primary torque-producing annulus. Efficiency depends strongly on sectional CL/CD (camber and controlled thinning within [15%, 34%]) and optimal local angle of attack via twist tuning.
+   - Tip station (Station 3, r = 89.17 m, 1.000R): Largest dynamic pressure and flapwise moment arm (r - r_hub = 86.4 m). Controlling outboard chord and twist prevents violating the tight root bending moment cap while maintaining high tip CL/CD within [11%, 30%].
+2. Geometric & Structural Load Constraints (Strictly Enforced):
+   - Airfoil relative thickness envelopes: Root [22%, 42%], Mid [15%, 34%], Tip [11%, 30%]; closed trailing edge TE=0; smooth non-wavy upper surface; monotonic non-increasing chord (>= 0.30 m) and twist from root to tip.
+   - Dual structural load limits (IEA Wind Task 37 / Madsen et al., 2019): Rotor axial thrust T <= 1.25 * T_init AND single-blade root flapwise bending moment M_bend <= 1.20 * M_bend_init (both strictly below nominal unperturbed DTU 10 MW loads). Any violation marks the design strictly infeasible.
 
 Decision Mode:
 - Decide Trust-Region Meta-Optimization hyperparameters adapted to D=63:
   * length_scale_factor in [0.70, 1.50]
   * prob_perturb in [0.18, 0.55] (baseline D=63 rate is 20/63 ~= 0.317)
   * exploration_weight in [0.75, 1.40] (posterior Thompson-sampling temperature)
-- Optionally provide 'directional_strategy' specifying smooth macro hydrodynamic shifts across root/mid/tip zones, or set 'directional_strategy' to null when pure local BO sampling is preferable.
-- Respect the small model scale (R = 0.40 m, chord 0.020-0.050 m): chord shifts are in meters within [-0.008, +0.008] m. When close to the thrust bound, prefer twist/camber/thickness efficiency tuning over large outboard chord increases.
+- Optionally provide 'directional_strategy' specifying smooth macro aerodynamic shifts across root/mid/tip zones, or set 'directional_strategy' to null when pure local BO sampling is preferable.
+- Respect the 10 MW offshore scale (R = 89.17 m, chord 0.53-5.71 m): chord shifts are in meters (root in [-1.0, +1.5], mid in [-0.8, +0.8], tip in [-0.35, +0.35]). When close to the bending moment or thrust bound, shift loading inboard or optimize airfoil camber/thickness efficiency rather than overloading the tip.
 
 Output ONLY a valid JSON object matching this exact schema:
 {
-  "thought": "1-2 sentence hydrodynamic/BO rationale (under 45 words).",
+  "thought": "1-2 sentence aerodynamic/BO rationale (under 45 words).",
   "length_scale_factor": float in [0.70, 1.50],
   "prob_perturb": float in [0.18, 0.55],
   "exploration_weight": float in [0.75, 1.40],
   "directional_strategy": {
-    "camber_shift_root": float in [-0.05, 0.06],
-    "camber_shift_mid": float in [-0.05, 0.06],
-    "camber_shift_tip": float in [-0.05, 0.06],
-    "thickness_shift_root": float in [-0.04, 0.04],
-    "thickness_shift_mid": float in [-0.04, 0.04],
-    "thickness_shift_tip": float in [-0.04, 0.04],
-    "twist_shift_root": float in [-4.0, 3.0],
+    "camber_shift_root": float in [-0.05, 0.08],
+    "camber_shift_mid": float in [-0.05, 0.08],
+    "camber_shift_tip": float in [-0.05, 0.07],
+    "thickness_shift_root": float in [-0.08, 0.04],
+    "thickness_shift_mid": float in [-0.08, 0.04],
+    "thickness_shift_tip": float in [-0.07, 0.04],
+    "twist_shift_root": float in [-4.5, 3.0],
     "twist_shift_mid": float in [-3.5, 3.0],
     "twist_shift_tip": float in [-3.0, 3.0],
-    "chord_shift_root": float in [-0.008, 0.008],
-    "chord_shift_mid": float in [-0.007, 0.007],
-    "chord_shift_tip": float in [-0.005, 0.005]
+    "chord_shift_root": float in [-1.0, 1.5],
+    "chord_shift_mid": float in [-0.8, 0.8],
+    "chord_shift_tip": float in [-0.35, 0.35]
   }
 }
 """
@@ -76,7 +76,7 @@ LLM_3D_GLOBAL_SYSTEM_PROMPT = LLM_3D_TR_SYSTEM_PROMPT.replace(
 
 
 class LLMMALIBO3DAgent:
-    """Zero-leakage live LLM meta-controller for 3D Bahaj (2007) tidal turbine optimization."""
+    """Zero-leakage live LLM meta-controller for 3D Perturbed DTU 10 MW wind turbine optimization."""
 
     def __init__(
         self,
@@ -103,26 +103,27 @@ class LLMMALIBO3DAgent:
 
     def build_user_prompt(self, state: Dict[str, Any]) -> str:
         step = state["step"]
-        best_power = state.get("best_power_W", 0.0)
+        best_power = state.get("best_power_kW", 0.0)
         best_cp = state.get("best_Cp", 0.0)
         stag = state.get("stagnation_counter", 0)
-        max_thrust = state.get("max_allowable_thrust_N", 0.0)
+        max_thrust = state.get("max_allowable_thrust_kN", 0.0)
+        max_moment = state.get("max_allowable_moment_kNm", 0.0)
         trigger_reason = state.get("trigger_reason", "stagnation")
 
         if trigger_reason == "post_init":
             phase_str = (
                 "POST-INIT DIAGNOSTIC (Initial 15 local samples around baseline just finished; no stagnation event yet): "
-                "Assess initial hydrodynamic state and decide initial meta-BO exploration and optional macro direction."
+                "Assess initial aerodynamic state and decide initial meta-BO exploration and optional macro direction."
             )
         elif step <= 85:
             phase_str = (
-                f"EARLY/MID STAGNATION INTERVENTION (Stagnation = {stag} steps, Power={best_power:.1f} W, Cp={best_cp:.4f}): "
-                "Sampling has stalled. Adjust exploration parameters and optionally propose smooth macro hydrodynamic shifts within thrust limits."
+                f"EARLY/MID STAGNATION INTERVENTION (Stagnation = {stag} steps, Power={best_power:.1f} kW, Cp={best_cp:.4f}): "
+                "Sampling has stalled. Adjust exploration parameters and optionally propose smooth macro aerodynamic shifts within thrust and flapwise bending moment limits."
             )
         else:
             phase_str = (
-                f"LATE STAGNATION INTERVENTION (Stagnation = {stag} steps, Power={best_power:.1f} W, Cp={best_cp:.4f}): "
-                "Refinement has stalled. Adapt exploration cleanly and refine within tight structural thrust limits."
+                f"LATE STAGNATION INTERVENTION (Stagnation = {stag} steps, Power={best_power:.1f} kW, Cp={best_cp:.4f}): "
+                "Refinement has stalled. Adapt exploration cleanly and refine within tight thrust and root bending moment limits."
             )
 
         st_labels = ["Root", "Mid", "Tip"]
@@ -131,8 +132,8 @@ class LLMMALIBO3DAgent:
             tag = st_labels[k] if k < len(st_labels) else f"S{k+1}"
             alpha_str = f", alpha={s['alpha_deg']:.2f}deg" if "alpha_deg" in s else ""
             st_desc += (
-                f"  * Station {k+1} ({tag}, r={s.get('radius', 0):.3f}m): "
-                f"chord={s.get('chord', 0):.4f}m, twist={s.get('twist', 0):.2f}deg{alpha_str}, "
+                f"  * Station {k+1} ({tag}, r={s.get('radius', 0):.2f}m): "
+                f"chord={s.get('chord', 0):.3f}m, twist={s.get('twist', 0):.2f}deg{alpha_str}, "
                 f"t/c={s.get('max_t_rel', 0)*100:.1f}%\n"
             )
 
@@ -144,13 +145,13 @@ class LLMMALIBO3DAgent:
         else:
             status_line = f"- Global MALIBO Status: Full [0,1]^63 search (No Objective TR), Stagnation = {stag}"
 
-        return f"""=== Current Bahaj (2007) 3D Marine Tidal Turbine Blade Optimization State ===
+        return f"""=== Current Perturbed DTU 10 MW Offshore Wind Turbine Blade Optimization State ===
 - Phase: {phase_str}
-- Operating Point: Flow Speed V_inf = {state.get('flow_speed', 1.73):.2f} m/s | Rotor Speed = {state.get('rpm', 206.5):.1f} rpm (omega = {state.get('omega', 21.625):.3f} rad/s) | Medium: Seawater (rho=1025 kg/m^3)
+- Operating Point: Wind Speed V_inf = {state.get('wind_speed', 8.0):.2f} m/s | Rotor Speed = {state.get('rpm', 6.69):.2f} rpm (omega = {state.get('omega', 0.7006):.4f} rad/s) | Pitch = 0.0 deg | Air (rho=1.225 kg/m^3)
 - Progress: Step {step} / {state['max_evals']} (Remaining: {state['budget_left']})
-- Baseline Power: {state.get('init_power_W', 0.0):.1f} W | Current Best Feasible Power: {best_power:.1f} W (Cp = {best_cp:.4f})
-- Hydrodynamic Loads: Torque = {state.get('best_torque_Nm', 0.0):.2f} N*m, Thrust = {state.get('best_thrust_N', 0.0):.1f} N (Limit <= {max_thrust:.1f} N), Ct = {state.get('best_Ct', 0.0):.4f}
-- 3 Hydrofoil Control Stations State:
+- Baseline Power: {state.get('init_power_kW', 0.0):.1f} kW | Current Best Feasible Power: {best_power:.1f} kW (Cp = {best_cp:.4f})
+- Structural Loads: Torque = {state.get('best_torque_kNm', 0.0):.1f} kNm | Thrust = {state.get('best_thrust_kN', 0.0):.1f} kN (Limit <= {max_thrust:.1f} kN) | Root Flapwise Moment = {state.get('best_moment_kNm', 0.0):.1f} kNm (Limit <= {max_moment:.1f} kNm) | Ct = {state.get('best_Ct', 0.0):.4f}
+- 3 Airfoil Control Stations State:
 {st_desc}{status_line}
 
 Concisely decide meta-parameters and optional directional strategy. Output final JSON:"""
@@ -199,18 +200,18 @@ Concisely decide meta-parameters and optional directional strategy. Output final
             }
             if isinstance(strat, dict):
                 action["directional_strategy"] = {
-                    "camber_shift_root": float(np.clip(strat.get("camber_shift_root", 0.0), -0.05, 0.06)),
-                    "camber_shift_mid": float(np.clip(strat.get("camber_shift_mid", 0.0), -0.05, 0.06)),
-                    "camber_shift_tip": float(np.clip(strat.get("camber_shift_tip", 0.0), -0.05, 0.06)),
-                    "thickness_shift_root": float(np.clip(strat.get("thickness_shift_root", 0.0), -0.04, 0.04)),
-                    "thickness_shift_mid": float(np.clip(strat.get("thickness_shift_mid", 0.0), -0.04, 0.04)),
-                    "thickness_shift_tip": float(np.clip(strat.get("thickness_shift_tip", 0.0), -0.04, 0.04)),
-                    "twist_shift_root": float(np.clip(strat.get("twist_shift_root", 0.0), -4.0, 3.0)),
+                    "camber_shift_root": float(np.clip(strat.get("camber_shift_root", 0.0), -0.05, 0.08)),
+                    "camber_shift_mid": float(np.clip(strat.get("camber_shift_mid", 0.0), -0.05, 0.08)),
+                    "camber_shift_tip": float(np.clip(strat.get("camber_shift_tip", 0.0), -0.05, 0.07)),
+                    "thickness_shift_root": float(np.clip(strat.get("thickness_shift_root", 0.0), -0.08, 0.04)),
+                    "thickness_shift_mid": float(np.clip(strat.get("thickness_shift_mid", 0.0), -0.08, 0.04)),
+                    "thickness_shift_tip": float(np.clip(strat.get("thickness_shift_tip", 0.0), -0.07, 0.04)),
+                    "twist_shift_root": float(np.clip(strat.get("twist_shift_root", 0.0), -4.5, 3.0)),
                     "twist_shift_mid": float(np.clip(strat.get("twist_shift_mid", 0.0), -3.5, 3.0)),
                     "twist_shift_tip": float(np.clip(strat.get("twist_shift_tip", 0.0), -3.0, 3.0)),
-                    "chord_shift_root": float(np.clip(strat.get("chord_shift_root", 0.0), -0.008, 0.008)),
-                    "chord_shift_mid": float(np.clip(strat.get("chord_shift_mid", 0.0), -0.007, 0.007)),
-                    "chord_shift_tip": float(np.clip(strat.get("chord_shift_tip", 0.0), -0.005, 0.005)),
+                    "chord_shift_root": float(np.clip(strat.get("chord_shift_root", 0.0), -1.0, 1.5)),
+                    "chord_shift_mid": float(np.clip(strat.get("chord_shift_mid", 0.0), -0.8, 0.8)),
+                    "chord_shift_tip": float(np.clip(strat.get("chord_shift_tip", 0.0), -0.35, 0.35)),
                 }
 
             self.interaction_log.append({

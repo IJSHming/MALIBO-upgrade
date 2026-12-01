@@ -1,15 +1,16 @@
-"""3D 潮流能水轮机叶片高维参数化模型库（Bahaj et al., 2007，D=63 B-Spline Modal）：
+"""3D 海上风力机叶片高维参数化模型库（Perturbed DTU 10 MW RWT / Madsen et al., 2019，D=63 B-Spline Modal）：
 
-严格对齐 Bahaj et al. (2007) 0.8 m 潮流能水轮机水动力升力段 (r in [0.080, 0.400] m, 31 全余弦截面):
-- 3 个核心水翼控制站位 (Root r=0.080 m NACA 63-824, Mid r=0.240 m NACA 63-817, Tip r=0.400 m NACA 63-812)
+严格对齐 Madsen et al. (2019, Wind Energy Science, 4, 163–192) 10 MW 海上参考风力机升力主体段
+(r in [22.800 m, 89.166 m], 31 全余弦加密截面):
+- 3 个核心翼型控制站位 (Root r=22.80 m FFA-W3-360, Mid r=55.98 m FFA-W3-270blend, Tip r=89.17 m FFA-W3-241)
   的 17 维闭口尾缘 CST 参数 (51 维, TE_thickness=0)，经 C1 保单调三次 PCHIP 沿展向光滑放样；
-- 6 阶三次 B 样条弦长增量控制点 Delta_c (6 维, 单位 m; 基准线性收缩 0.0500 m -> 0.0200 m)；
-- 6 阶三次 B 样条扭角增量控制点 Delta_twist (6 维, 单位 deg; 基准 15.0° -> 0.0°)；
+- 6 阶三次 B 样条弦长增量控制点 Delta_c (6 维, 单位 m; 基准 5.705 m -> 0.525 m，允许根段扩弦以配合弯矩约束内移载荷)；
+- 6 阶三次 B 样条扭角增量控制点 Delta_twist (6 维, 单位 deg; 基准 12.73° -> 0.00°)；
 - 物理与结构约束：
-  * 全 31 余弦展向弦长单调非增收缩 (diff(c) <= 0), 最小弦长 >= 0.012 m;
+  * 全 31 余弦展向弦长单调非增收缩 (diff(c) <= 0), 最小弦长 >= 0.30 m;
   * 全 31 余弦展向扭角单调洗退 (diff(twist) <= 0);
-  * 27 点等距参考网格上评估中展弦长线性偏离与物理二阶差分曲率平滑性;
-  * 海洋水翼结构厚度包络平滑递减: Root [16%, 30%], Mid [11%, 24%], Tip [8%, 20%]。
+  * 27 点等距参考网格上评估中展弦长平滑性、物理二阶差分曲率平滑性与 B 样条控制点平滑性;
+  * 结构相对厚度包络对齐 Madsen et al. (2019) Fig. 6c: Root [22%, 42%], Mid [15%, 34%], Tip [11%, 30%]。
 """
 
 from abc import ABC, abstractmethod
@@ -69,7 +70,7 @@ class BaseParameterizationModel(ABC):
 
 
 class BSplineBladeModel(BaseParameterizationModel):
-    """Bahaj (2007) 潮流能水轮机 63 维 B 样条高阶平滑模态参数化模型。"""
+    """Perturbed DTU 10 MW (Madsen et al. 2019) 63 维 B 样条高阶平滑模态参数化模型。"""
 
     def __init__(self, n_spline_points: int = 6, spline_degree: int = 3):
         self.n_stations = NUM_STATIONS
@@ -86,7 +87,7 @@ class BSplineBladeModel(BaseParameterizationModel):
         self.knots = np.concatenate(([0.0] * (self.degree + 1), interior, [1.0] * (self.degree + 1)))
         self.A_proj = self._build_bspline_matrix(self.r_norm)
 
-        # 等距 27 点参考网格，用于尺度一致的曲率与线性度校验
+        # 等距 27 点参考网格，用于尺度一致的曲率与平滑度校验
         self.r_unif = np.linspace(BLADE_ROOT_RADIUS, ROTOR_RADIUS, 27, dtype=np.float64)
         self.r_unif_norm = (self.r_unif - BLADE_ROOT_RADIUS) / BLADE_LENGTH
         self.A_proj_unif = self._build_bspline_matrix(self.r_unif_norm)
@@ -100,14 +101,14 @@ class BSplineBladeModel(BaseParameterizationModel):
         self.delta_tw_0 = np.zeros(self.n_spline, dtype=np.float64)
         self.x0 = np.concatenate([self.thetas_0, self.delta_c_0, self.delta_tw_0])
 
-        # Bahaj (2007) 水翼结构厚度包络 (基准 Root 24.0%, Mid 16.6%, Tip 12.6%)
-        self.min_le_radii = [0.003, 0.003, 0.0025]
+        # 结构与前缘厚度包络（严格对齐 Madsen et al. 2019 Fig. 6c & Fig. 19）
+        self.min_le_radii = [0.004, 0.0035, 0.003]
         self.thickness_limits = [
-            (0.16, 0.30),  # Station 1 (Root, r=0.080 m, base 24.0%)
-            (0.11, 0.24),  # Station 2 (Mid,  r=0.240 m, base 16.6%)
-            (0.08, 0.20),  # Station 3 (Tip,  r=0.400 m, base 12.6%)
+            (0.22, 0.42),  # Station 1 (Root, r=22.80 m, base FFA-W3-360: 35.3%)
+            (0.15, 0.34),  # Station 2 (Mid,  r=55.98 m, base FFA-W3-270blend: 26.6%)
+            (0.11, 0.30),  # Station 3 (Tip,  r=89.17 m, base FFA-W3-241: 23.9%)
         ]
-        self.spar_cap_min_t = [0.08, 0.06, 0.045]
+        self.spar_cap_min_t = [0.14, 0.09, 0.06]
 
     def _build_bspline_matrix(self, r_norm_vec: np.ndarray) -> np.ndarray:
         A = np.zeros((len(r_norm_vec), self.n_spline), dtype=np.float64)
@@ -123,7 +124,7 @@ class BSplineBladeModel(BaseParameterizationModel):
 
     @property
     def name(self) -> str:
-        return f"Bahaj B-Spline Modal Model (D={self._dim})"
+        return f"Perturbed DTU 10 MW B-Spline Modal Model (D={self._dim})"
 
     def get_x0(self) -> np.ndarray:
         return self.x0.copy()
@@ -132,35 +133,35 @@ class BSplineBladeModel(BaseParameterizationModel):
         lb = np.zeros(self._dim, dtype=np.float64)
         ub = np.zeros(self._dim, dtype=np.float64)
 
-        # 1. 51 维 CST 权重上下界
+        # 1. 51 维 CST 权重上下界（允许翼型显著减薄与增弯，对齐 Madsen Sect. 6.3）
         for i in range(self.n_cst_total):
             val = float(self.thetas_0[i])
-            delta = max(0.30 * abs(val), 0.10) if (i % 17) == 16 else max(0.30 * abs(val), 0.14)
+            delta = max(0.35 * abs(val), 0.12) if (i % 17) == 16 else max(0.35 * abs(val), 0.16)
             lb[i] = val - delta
             ub[i] = val + delta
 
-        # 2. 6 维弦长增量控制点 Delta_c (m; 基准 0.0500 m -> 0.0200 m)
+        # 2. 6 维弦长增量控制点 Delta_c (m; 基准 5.705 m -> 0.525 m，支持 Madsen Fig. 13a 根段扩弦 + 尖段减弦)
         offset_c = self.n_cst_total
         chord_delta_bounds = [
-            (-0.015, 0.018),
-            (-0.014, 0.016),
-            (-0.013, 0.015),
-            (-0.011, 0.014),
-            (-0.010, 0.013),
-            (-0.008, 0.012),
+            (-1.80, 2.60),
+            (-1.60, 2.20),
+            (-1.40, 1.80),
+            (-1.10, 1.40),
+            (-0.75, 0.90),
+            (-0.25, 0.65),
         ]
         for i in range(self.n_spline):
             lb[offset_c + i], ub[offset_c + i] = chord_delta_bounds[i]
 
-        # 3. 6 维扭角增量控制点 Delta_twist (deg; 允许在 25° 桨距下优化最佳入流角)
+        # 3. 6 维扭角增量控制点 Delta_twist (deg; 允许恢复 +3.7° 顺桨退化并做根尖载荷重构)
         offset_tw = self.n_cst_total + self.n_spline
         twist_delta_bounds = [
-            (-10.0, 8.0),
-            (-9.0, 7.0),
-            (-8.0, 7.0),
-            (-8.0, 7.0),
-            (-8.0, 7.0),
-            (-8.0, 7.0),
+            (-8.0, 5.0),
+            (-7.5, 5.0),
+            (-7.0, 5.0),
+            (-6.5, 5.0),
+            (-6.0, 5.0),
+            (-6.0, 5.0),
         ]
         for i in range(self.n_spline):
             lb[offset_tw + i], ub[offset_tw + i] = twist_delta_bounds[i]
@@ -291,7 +292,7 @@ class BSplineBladeModel(BaseParameterizationModel):
                 yu = k_af.upper_coordinates(x_sample)[:, 1]
                 yl = k_af.lower_coordinates(x_sample)[:, 1]
             except Exception:
-                return True, 200.0, geom_metrics
+                return True, 1200.0, geom_metrics
 
             t = yu - yl
             min_t = float(np.min(t))
@@ -334,32 +335,36 @@ class BSplineBladeModel(BaseParameterizationModel):
                 "waviness": waviness,
             })
             if overlap > 0.008:
-                return True, 150.0 + overlap * 1000.0, geom_metrics
+                return True, 900.0 + overlap * 5000.0, geom_metrics
 
-        # 2. 展向弦长与扭角物理平滑约束 (比例缩放至 R=0.40 m, c in [0.020, 0.050] m)
+        # 2. 展向弦长与扭角物理平滑约束 (比例缩放至 DTU 10 MW R=89.166 m, c in [0.525, 5.705] m)
         min_c = float(min(np.min(chords_eval), np.min(chords_unif)))
-        min_chord_viol = float(max(0.0, 0.012 - min_c))
-        if min_c <= 0.006:
-            return True, 200.0 + (0.006 - min_c) * 10000.0, geom_metrics
+        min_chord_viol = float(max(0.0, 0.30 - min_c))
+        if min_c <= 0.15:
+            return True, 1200.0 + (0.15 - min_c) * 4000.0, geom_metrics
 
         chord_pen = float(np.sum(np.maximum(0.0, np.diff(chords_eval))))
         twist_pen = float(np.sum(np.maximum(0.0, np.diff(twists_eval))))
 
+        # 中展弦长偏离：基准 0.101 m，允许根段平滑扩弦曲线 (Madsen Fig. 13a)，禁止 S 形波浪
         r_mid = self.r_unif[4:23]
         c_mid = chords_unif[4:23]
         p_lin = np.polyfit(r_mid, c_mid, 1)
         dev_linear = float(np.max(np.abs(c_mid - np.polyval(p_lin, r_mid))))
-        linear_pen = float(max(0.0, dev_linear - 0.0035))
+        linear_pen = float(max(0.0, dev_linear - 0.50))
 
-        d2_chord = np.diff(chords_unif, 2)
+        # 展向二阶差分曲率：避开原版叶尖 3 m 钝圆收尖段 (最后 2 节点)，单独约束内段总弦长与扰动曲率
+        d2_chord_inner = np.diff(chords_unif[:-2], 2)
+        d2_delta_c = np.diff(self.A_proj_unif @ delta_c_ctrl, 2) if is_bspline else np.zeros(1)
         d2_twist = np.diff(twists_unif, 2)
-        chord_smooth_viol = float(np.sum(np.maximum(0.0, np.abs(d2_chord) - 0.0015)))
+        chord_smooth_viol = float(np.sum(np.maximum(0.0, np.abs(d2_chord_inner) - 0.16)))
+        chord_smooth_viol += float(np.sum(np.maximum(0.0, np.abs(d2_delta_c) - 0.12)))
         twist_smooth_viol = float(np.sum(np.maximum(0.0, np.abs(d2_twist) - 0.85)))
 
         if is_bspline:
             d2_ctrl_c = np.diff(delta_c_ctrl, 2)
             d2_ctrl_tw = np.diff(delta_tw_ctrl, 2)
-            chord_smooth_viol += float(np.sum(np.maximum(0.0, np.abs(d2_ctrl_c) - 0.009)))
+            chord_smooth_viol += 0.25 * float(np.sum(np.maximum(0.0, np.abs(d2_ctrl_c) - 1.40)))
             twist_smooth_viol += 0.25 * float(np.sum(np.maximum(0.0, np.abs(d2_ctrl_tw) - 6.0)))
 
         geom_metrics["chord_taper_violation"] = chord_pen
@@ -370,18 +375,18 @@ class BSplineBladeModel(BaseParameterizationModel):
         geom_metrics["min_chord_violation"] = min_chord_viol
 
         if (
-            chord_pen > 0.006
-            or twist_pen > 0.80
-            or linear_pen > 0.005
-            or chord_smooth_viol > 0.012
+            chord_pen > 0.60
+            or twist_pen > 0.85
+            or linear_pen > 0.60
+            or chord_smooth_viol > 1.20
             or twist_smooth_viol > 1.80
         ):
-            fatal_pen = 80.0 + (
-                chord_pen * 3000.0
-                + twist_pen * 25.0
-                + linear_pen * 5000.0
-                + chord_smooth_viol * 1500.0
-                + twist_smooth_viol * 25.0
+            fatal_pen = 500.0 + (
+                chord_pen * 350.0
+                + twist_pen * 120.0
+                + linear_pen * 450.0
+                + chord_smooth_viol * 200.0
+                + twist_smooth_viol * 120.0
             )
             return True, fatal_pen, geom_metrics
 
@@ -399,7 +404,7 @@ class Stations3BladeModel(BaseParameterizationModel):
 
     @property
     def name(self) -> str:
-        return f"Bahaj Discrete 3-Station Model (D={self._dim})"
+        return f"Perturbed DTU 10 MW Discrete 3-Station Model (D={self._dim})"
 
     def get_x0(self) -> np.ndarray:
         return self.x0.copy()

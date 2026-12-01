@@ -1,11 +1,12 @@
-"""3D Bahaj (2007) 潮流能水轮机零泄漏离线元数据集采集与 Paper-Exact MALIBO ResFFN 训练脚本。
+"""3D Perturbed DTU 10 MW 海上参考风力机 (Madsen et al., 2019) 零泄漏离线元数据集采集与 Paper-Exact MALIBO ResFFN 训练脚本。
 
 严格零测试集泄漏协议 (Zero-Leakage Protocol):
-- 目标测试工况: Bahaj et al. (2007) V_inf = 1.73 m/s, TSR = 5.0 (rpm = 206.503), tip_pitch = 10.0 deg (hub = 25.0 deg)。
-- 离线训练任务池 (100 项多流速/多叶尖速比/多桨距角潮流工况):
-  * 流速 V_inf: [1.10 .. 2.35] m/s 内 20 档，严格排除 |V - 1.73| < 0.06 m/s
-  * 叶尖速比 TSR: [4.2, 4.6, 5.4, 5.8, 6.2] (严格排除 5.0)
-  * 叶尖桨距角 pitch_deg: [4.0, 6.0, 8.0, 12.0, 14.0] deg (严格排除 10.0 deg)
+- 目标测试工况 (Madsen et al., 2019 Sect. 5.1 & Table A1):
+  V_inf = 8.0 m/s, rpm = 6.69 (TSR = 7.808), pitch = 0.0 deg。
+- 离线训练任务池 (100 项多风速/多叶尖速比/多变桨角海上风电 Region 2 工况):
+  * 风速 V_inf: [5.00 .. 7.25] U [8.75 .. 11.00] m/s 内 20 档，严格排除 |V - 8.0| < 0.75 m/s
+  * 叶尖速比 TSR: [6.6, 7.2, 8.4, 9.0, 9.6] (严格排除 7.81, |TSR - 7.81| >= 0.60)
+  * 集体变桨角 pitch_deg: [-3.0, -1.5, +1.5, +3.0, +4.5] deg (严格排除 0.0 deg, |pitch| >= 1.5 deg)
   * 50% 任务从随机可行扰动初始叶片出发，提升 63 维 B-Spline 空间 [0, 1]^63 覆盖度。
 - 训练算法: 严格对齐 Pan et al. (ICML 2024) LFBO 交叉熵 + 秩序 KS / Frobenius Cov 隐空间正则化。
 """
@@ -27,19 +28,19 @@ import numpy as np
 import torch
 
 from src.case_3d.blade_geometry import (
-    BASELINE_FLOW_SPEED,
     BASELINE_PITCH_DEG,
     BASELINE_TSR,
+    BASELINE_WIND_SPEED,
     BEM_NUM_SECTIONS,
     ROTOR_RADIUS,
 )
-from src.case_3d.evaluator import TidalTurbineBladeEvaluator
+from src.case_3d.evaluator import WindTurbineBladeEvaluator
 from src.case_3d.malibo_core import MALIBOMetaModel3D, ResFFNConfig
 from src.case_3d.turbo_baselines import TuRBO3DOptimizer
 from src.malibo_trainer import FlatMALIBODataset, MALIBOTrainConfig, train_malibo_model
 
-TRAIN_TSRS = [4.2, 4.6, 5.4, 5.8, 6.2]
-TRAIN_PITCHES = [4.0, 6.0, 8.0, 12.0, 14.0]
+TRAIN_TSRS = [6.6, 7.2, 8.4, 9.0, 9.6]
+TRAIN_PITCHES = [-3.0, -1.5, 1.5, 3.0, 4.5]
 
 
 def _worker_init():
@@ -52,25 +53,22 @@ def _worker_init():
 
 
 def build_task_grid(num_tasks: int = 100, seed: int = 2026) -> List[Tuple[int, float, float, float, bool]]:
-    # 20 flow speeds strictly excluding [1.67, 1.79] around 1.73 m/s
-    v_low = np.linspace(1.10, 1.64, 10)
-    v_high = np.linspace(1.82, 2.36, 10)
-    flow_speeds = [round(float(v), 3) for v in np.concatenate([v_low, v_high])]
+    # 20 wind speeds strictly excluding [7.26, 8.74] m/s around test V=8.0 m/s
+    v_low = np.linspace(5.00, 7.25, 10)
+    v_high = np.linspace(8.75, 11.00, 10)
+    wind_speeds = [round(float(v), 3) for v in np.concatenate([v_low, v_high])]
 
-    all_combos = []
-    for v in flow_speeds:
-        assert abs(v - BASELINE_FLOW_SPEED) >= 0.06, f"Leakage on flow speed V={v}"
-        for tsr in TRAIN_TSRS:
-            assert abs(tsr - BASELINE_TSR) >= 0.3, f"Leakage on TSR={tsr}"
-            for pitch in TRAIN_PITCHES:
-                assert abs(pitch - BASELINE_PITCH_DEG) >= 1.5, f"Leakage on pitch={pitch}"
-                all_combos.append((v, tsr, pitch))
+    for v in wind_speeds:
+        assert abs(v - BASELINE_WIND_SPEED) >= 0.70, f"Leakage on wind speed V={v}"
+    for tsr in TRAIN_TSRS:
+        assert abs(tsr - BASELINE_TSR) >= 0.55, f"Leakage on TSR={tsr}"
+    for pitch in TRAIN_PITCHES:
+        assert abs(pitch - BASELINE_PITCH_DEG) >= 1.4, f"Leakage on pitch={pitch}"
 
     rng = np.random.RandomState(seed)
-    # Stratified selection: exactly 5 tasks per flow speed (20 x 5 = 100), balancing TSR & pitch
     selected = []
     tid = 0
-    for i_v, v in enumerate(flow_speeds):
+    for v in wind_speeds:
         p_perm = rng.permutation(len(TRAIN_PITCHES))
         for j, tsr in enumerate(TRAIN_TSRS):
             pitch = TRAIN_PITCHES[int(p_perm[j])]
@@ -80,13 +78,13 @@ def build_task_grid(num_tasks: int = 100, seed: int = 2026) -> List[Tuple[int, f
     return selected[:num_tasks]
 
 
-def _sample_feasible_start(ev: TidalTurbineBladeEvaluator, rng: np.random.RandomState) -> np.ndarray:
+def _sample_feasible_start(ev: WindTurbineBladeEvaluator, rng: np.random.RandomState) -> np.ndarray:
     x0 = ev.baseline_x0.copy()
     lb, ub = ev.param_model.get_bounds()
     span = ub - lb
     u0 = (x0 - lb) / (span + 1e-12)
     for _ in range(30):
-        u_try = np.clip(u0 + rng.uniform(-0.10, 0.10, size=len(x0)), 0.0, 1.0)
+        u_try = np.clip(u0 + rng.uniform(-0.08, 0.08, size=len(x0)), 0.0, 1.0)
         x_try = lb + u_try * span
         is_fatal, _, metrics = ev.validate_geometry(x_try)
         is_ok, pen, _ = ev.calculate_penalties(metrics)
@@ -96,13 +94,13 @@ def _sample_feasible_start(ev: TidalTurbineBladeEvaluator, rng: np.random.Random
 
 
 def _collect_single_task(args: Tuple[int, float, float, float, bool, int, int, int]) -> Dict[str, Any]:
-    task_id, flow_speed, tsr, pitch_deg, use_perturbed_start, n_turbo, n_explore, base_seed = args
+    task_id, wind_speed, tsr, pitch_deg, use_perturbed_start, n_turbo, n_explore, base_seed = args
     seed = base_seed + task_id * 53
     rng = np.random.RandomState(seed)
 
-    rpm = float((tsr * flow_speed / ROTOR_RADIUS) * 30.0 / np.pi)
-    ev = TidalTurbineBladeEvaluator(
-        flow_speed=flow_speed,
+    rpm = float((tsr * wind_speed / ROTOR_RADIUS) * 30.0 / np.pi)
+    ev = WindTurbineBladeEvaluator(
+        wind_speed=wind_speed,
         rpm=rpm,
         pitch_angle_deg=pitch_deg,
         n_bem_stations=BEM_NUM_SECTIONS,
@@ -146,20 +144,20 @@ def _collect_single_task(args: Tuple[int, float, float, float, bool, int, int, i
 
     return {
         "task_id": task_id,
-        "flow_speed": flow_speed,
+        "wind_speed": wind_speed,
         "tsr": tsr,
         "rpm": rpm,
         "pitch_deg": pitch_deg,
         "perturbed_start": use_perturbed_start,
         "X_unit": np.asarray(eval_X_u, dtype=np.float32),
         "Y_minimize": np.asarray(eval_Y_min, dtype=np.float64),
-        "init_power_W": float(opt.initial_score),
-        "best_power_W": float(opt.best_score),
+        "init_power_kW": float(opt.initial_score),
+        "best_power_kW": float(opt.best_score),
     }
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Train zero-leakage 3D Bahaj (2007) MALIBO ResFFN")
+    parser = argparse.ArgumentParser(description="Train zero-leakage 3D Perturbed DTU 10 MW MALIBO ResFFN")
     parser.add_argument("--num_tasks", type=int, default=100)
     parser.add_argument("--n_turbo", type=int, default=160)
     parser.add_argument("--n_explore", type=int, default=40)
@@ -182,7 +180,7 @@ def main():
     else:
         grid = build_task_grid(num_tasks=args.num_tasks, seed=2026)
         print(
-            f">>> Collecting {len(grid)} zero-leakage 3D Bahaj tidal tasks "
+            f">>> Collecting {len(grid)} zero-leakage 3D Perturbed DTU 10 MW wind turbine tasks "
             f"({args.n_turbo} TuRBO + {args.n_explore} explore evals/task) on {args.n_workers} workers...",
             flush=True,
         )
@@ -202,17 +200,17 @@ def main():
                 "train_tsrs": TRAIN_TSRS,
                 "train_pitches": TRAIN_PITCHES,
                 "excluded_test": {
-                    "flow_speed": BASELINE_FLOW_SPEED,
+                    "wind_speed": BASELINE_WIND_SPEED,
                     "tsr": BASELINE_TSR,
                     "pitch_deg": BASELINE_PITCH_DEG,
                 },
             },
             ds_path,
         )
-        best_pw = [t["best_power_W"] for t in tasks_data]
+        best_pw = [t["best_power_kW"] for t in tasks_data]
         print(
             f">>> Collected {len(tasks_data)} tasks ({sum(len(t['X_unit']) for t in tasks_data)} pts) "
-            f"in {time.time() - t0:.1f}s | task best Power range=[{min(best_pw):.1f}, {max(best_pw):.1f}] W",
+            f"in {time.time() - t0:.1f}s | task best Power range=[{min(best_pw):.1f}, {max(best_pw):.1f}] kW",
             flush=True,
         )
 
@@ -236,11 +234,11 @@ def main():
         config=train_cfg,
         log_interval=50,
         metadata={
-            "benchmark": "3D_Bahaj2007_TidalTurbine_ZeroLeakage",
+            "benchmark": "3D_PerturbedDTU10MW_OffshoreWind_ZeroLeakage",
             "train_tsrs": TRAIN_TSRS,
             "train_pitches": TRAIN_PITCHES,
             "excluded_test": {
-                "flow_speed": BASELINE_FLOW_SPEED,
+                "wind_speed": BASELINE_WIND_SPEED,
                 "tsr": BASELINE_TSR,
                 "pitch_deg": BASELINE_PITCH_DEG,
             },

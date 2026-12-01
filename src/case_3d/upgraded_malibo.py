@@ -1,5 +1,5 @@
 """CoLT-MALIBO (Constrained LLM-guided Trust-Region MALIBO) 3D Blade Optimizer & Ablation Suite
-(Bahaj et al., 2007 0.8m 3-Bladed Marine Tidal Turbine, D=63, NFE=300):
+(Perturbed DTU 10 MW Offshore RWT / Madsen et al., 2019, D=63, NFE=300):
 - CoLT-MALIBO : Full method (Obj-TR + Con-TR + LLM + feasible-anchored LFBO + gamma annealing)
 - w/o LLM     : Removes LLM directional offset injection & meta-control
 - w/o Obj-TR  : Removes TuRBO-style objective trust-region box (global + Con-TR + LLM)
@@ -268,14 +268,16 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
                         "trigger_reason": trigger_reason,
                         "max_evals": self.max_evals,
                         "budget_left": self.max_evals - self.eval_count,
-                        "flow_speed": self.evaluator.flow_speed,
+                        "wind_speed": self.evaluator.wind_speed,
                         "rpm": self.evaluator.rpm,
                         "omega": self.evaluator.omega,
-                        "init_power_W": self.initial_score,
-                        "best_power_W": self.best_score,
-                        "best_torque_Nm": det.get("torque_Nm", 0.0),
-                        "best_thrust_N": det.get("thrust_N", 0.0),
-                        "max_allowable_thrust_N": self.evaluator.max_allowable_thrust_N,
+                        "init_power_kW": self.initial_score,
+                        "best_power_kW": self.best_score,
+                        "best_torque_kNm": det.get("torque_kNm", 0.0),
+                        "best_thrust_kN": det.get("thrust_kN", 0.0),
+                        "max_allowable_thrust_kN": self.evaluator.max_allowable_thrust_kN,
+                        "best_moment_kNm": det.get("moment_kNm", 0.0),
+                        "max_allowable_moment_kNm": self.evaluator.max_allowable_moment_kNm,
                         "best_Cp": det.get("Cp", 0.0),
                         "best_Ct": det.get("Ct", 0.0),
                         "stagnation_counter": self.stagnation_counter,
@@ -336,7 +338,7 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
                         Y_minimize_list.append(-float(cand_score))
                         C_feas_list.append(1.0 if cand_feas else 0.0)
 
-                        improved = (cand_score > score_before + 1e-2)
+                        improved = (cand_score > score_before + 0.1)
                         if cand_feas:
                             diff_u = u_cand - u_best
                             norm_u = float(np.linalg.norm(diff_u))
@@ -359,7 +361,7 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
             if self.use_gamma_annealing:
                 y_norm = feasible_anchored_lfbo_standardize(np.array(Y_minimize_list, dtype=np.float64), c_obs_np)
             else:
-                y_clean = np.minimum(np.array(Y_minimize_list, dtype=np.float64), 50.0)
+                y_clean = np.minimum(np.array(Y_minimize_list, dtype=np.float64), 300.0)
                 y_mean = float(np.mean(y_clean))
                 y_std_val = max(float(np.std(y_clean)), 1e-4)
                 y_norm = (y_clean - y_mean) / y_std_val
@@ -454,7 +456,7 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
             Y_minimize_list.append(-float(new_score))
             C_feas_list.append(1.0 if new_feas else 0.0)
 
-            improved = (new_score > score_before + 1e-2)
+            improved = (new_score > score_before + 0.1)
             self._adjust_trust_region(improved, is_feasible=new_feas)
 
         elapsed = time.time() - t0
@@ -472,8 +474,11 @@ class UpgradedMALIBOBladeOptimizer(BaseBladeOptimizer):
                 "power_W": float(det.get("power_W", 0.0)),
                 "power_kW": float(det.get("power_kW", 0.0)),
                 "torque_Nm": float(det.get("torque_Nm", 0.0)),
+                "torque_kNm": float(det.get("torque_kNm", 0.0)),
                 "thrust_N": float(det.get("thrust_N", 0.0)),
                 "thrust_kN": float(det.get("thrust_kN", 0.0)),
+                "moment_Nm": float(det.get("moment_Nm", 0.0)),
+                "moment_kNm": float(det.get("moment_kNm", 0.0)),
                 "Cp": float(det.get("Cp", 0.0)),
                 "Ct": float(det.get("Ct", 0.0)),
                 "is_feasible": bool(det.get("is_feasible", det.get("feasible", False))),

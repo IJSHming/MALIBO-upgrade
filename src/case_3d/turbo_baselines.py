@@ -1,4 +1,4 @@
-"""Decoupled 3D Baseline Optimizers (TuRBO-1 and LLM-Meta-TuRBO) for Bahaj (2007) Tidal Turbine.
+"""Decoupled 3D Baseline Optimizers (TuRBO-1 and LLM-Meta-TuRBO) for Perturbed DTU 10 MW RWT.
 
 Maintains exact bit-for-bit n_init=15 initialization parity with CoLT-MALIBO and Paper-Exact MALIBO.
 """
@@ -11,7 +11,7 @@ from scipy.spatial.distance import cdist
 
 from src.case_3d.base_optimizer import BaseBladeOptimizer
 from src.case_3d.blade_geometry import unpack_blade_params
-from src.case_3d.evaluator import TidalTurbineBladeEvaluator
+from src.case_3d.evaluator import WindTurbineBladeEvaluator
 from src.case_3d.llm_agent import LLMMALIBO3DAgent
 from src.case_3d.upgraded_malibo import convert_directional_strategy_to_blade_delta
 
@@ -30,7 +30,7 @@ def _format_3d_result(
     history: List[float],
     c_feas: List[float],
     n_init: int,
-    evaluator: TidalTurbineBladeEvaluator,
+    evaluator: WindTurbineBladeEvaluator,
     elapsed: float,
     interventions: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
@@ -47,8 +47,11 @@ def _format_3d_result(
             "power_W": float(det.get("power_W", 0.0)),
             "power_kW": float(det.get("power_kW", 0.0)),
             "torque_Nm": float(det.get("torque_Nm", 0.0)),
+            "torque_kNm": float(det.get("torque_kNm", 0.0)),
             "thrust_N": float(det.get("thrust_N", 0.0)),
             "thrust_kN": float(det.get("thrust_kN", 0.0)),
+            "moment_Nm": float(det.get("moment_Nm", 0.0)),
+            "moment_kNm": float(det.get("moment_kNm", 0.0)),
             "Cp": float(det.get("Cp", 0.0)),
             "Ct": float(det.get("Ct", 0.0)),
             "is_feasible": bool(det.get("is_feasible", det.get("feasible", False))),
@@ -72,7 +75,7 @@ class TuRBO3DOptimizer(BaseBladeOptimizer):
 
     def __init__(
         self,
-        evaluator: TidalTurbineBladeEvaluator,
+        evaluator: WindTurbineBladeEvaluator,
         x0: Optional[np.ndarray] = None,
         bounds: Optional[Tuple[np.ndarray, np.ndarray]] = None,
         max_evals: int = 300,
@@ -141,7 +144,7 @@ class TuRBO3DOptimizer(BaseBladeOptimizer):
         while self.eval_count < self.max_evals:
             X_arr = np.array(X_train, dtype=np.float64)
             Y_arr = np.array(Y_train, dtype=np.float64)
-            Y_gp = np.maximum(Y_arr, -50.0)
+            Y_gp = np.maximum(Y_arr, -300.0)
             Y_norm = (Y_gp - float(np.mean(Y_gp))) / (float(np.std(Y_gp)) + 1e-8)
 
             x_best_u = self.to_unit(self.best_x)
@@ -173,7 +176,7 @@ class TuRBO3DOptimizer(BaseBladeOptimizer):
             X_train.append(x_next_u)
             Y_train.append(new_score)
             C_feas.append(1.0 if new_score > 0.0 else 0.0)
-            self._adjust_tr(new_score > score_before + 1e-2)
+            self._adjust_tr(new_score > score_before + 0.1)
 
         return _format_3d_result(
             method="TuRBO",
@@ -189,11 +192,11 @@ class TuRBO3DOptimizer(BaseBladeOptimizer):
 
 
 class LLMMetaTuRBO3DOptimizer(BaseBladeOptimizer):
-    """Exact Stagnation-Adaptive LLM-Meta-TuRBO baseline (3D Bahaj Tidal Turbine, D=63)."""
+    """Exact Stagnation-Adaptive LLM-Meta-TuRBO baseline (3D Perturbed DTU 10 MW RWT, D=63)."""
 
     def __init__(
         self,
-        evaluator: TidalTurbineBladeEvaluator,
+        evaluator: WindTurbineBladeEvaluator,
         llm_agent: LLMMALIBO3DAgent,
         x0: Optional[np.ndarray] = None,
         bounds: Optional[Tuple[np.ndarray, np.ndarray]] = None,
@@ -304,14 +307,16 @@ class LLMMetaTuRBO3DOptimizer(BaseBladeOptimizer):
                     "trigger_reason": trigger_reason,
                     "max_evals": self.max_evals,
                     "budget_left": self.max_evals - self.eval_count,
-                    "flow_speed": self.evaluator.flow_speed,
+                    "wind_speed": self.evaluator.wind_speed,
                     "rpm": self.evaluator.rpm,
                     "omega": self.evaluator.omega,
-                    "init_power_W": self.initial_score,
-                    "best_power_W": self.best_score,
-                    "best_torque_Nm": det.get("torque_Nm", 0.0),
-                    "best_thrust_N": det.get("thrust_N", 0.0),
-                    "max_allowable_thrust_N": self.evaluator.max_allowable_thrust_N,
+                    "init_power_kW": self.initial_score,
+                    "best_power_kW": self.best_score,
+                    "best_torque_kNm": det.get("torque_kNm", 0.0),
+                    "best_thrust_kN": det.get("thrust_kN", 0.0),
+                    "max_allowable_thrust_kN": self.evaluator.max_allowable_thrust_kN,
+                    "best_moment_kNm": det.get("moment_kNm", 0.0),
+                    "max_allowable_moment_kNm": self.evaluator.max_allowable_moment_kNm,
                     "best_Cp": det.get("Cp", 0.0),
                     "best_Ct": det.get("Ct", 0.0),
                     "stagnation_counter": self.stagnation_counter,
@@ -365,14 +370,14 @@ class LLMMetaTuRBO3DOptimizer(BaseBladeOptimizer):
                     X_train.append(u_cand)
                     Y_train.append(cand_score)
                     C_feas.append(1.0 if cand_score > 0.0 else 0.0)
-                    self._adjust_tr(cand_score > score_before + 1e-2)
+                    self._adjust_tr(cand_score > score_before + 0.1)
                     if self.eval_count >= self.max_evals:
                         break
                     continue
 
             X_arr = np.array(X_train, dtype=np.float64)
             Y_arr = np.array(Y_train, dtype=np.float64)
-            Y_gp = np.maximum(Y_arr, -50.0)
+            Y_gp = np.maximum(Y_arr, -300.0)
             Y_norm = (Y_gp - float(np.mean(Y_gp))) / (float(np.std(Y_gp)) + 1e-8)
 
             x_best_u = self.to_unit(self.best_x)
@@ -419,7 +424,7 @@ class LLMMetaTuRBO3DOptimizer(BaseBladeOptimizer):
             X_train.append(x_next_u)
             Y_train.append(new_score)
             C_feas.append(1.0 if new_score > 0.0 else 0.0)
-            self._adjust_tr(new_score > score_before + 1e-2)
+            self._adjust_tr(new_score > score_before + 0.1)
 
         return _format_3d_result(
             method="LLM-Meta-TuRBO",
